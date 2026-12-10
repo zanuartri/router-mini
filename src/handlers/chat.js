@@ -1,0 +1,277 @@
+import {
+  buildCommandCodeRequest,
+  commandCodeHeaders,
+  commandCodeOnce,
+  streamCommandCode,
+} from "../providers/commandcode.js";
+import { buildOpenAIUpstream } from "../providers/openai.js";
+import { ensureCredential } from "../credentials.js";
+import { getCombo, recordUsage } from "../db.js";
+import { parseModelRef } from "../catalog.js";
+import { shouldFallback, UpstreamError, errorPayload, readUpstreamError } from "../errors.js";
+import { relayOpenAIStream, sseHeaders, writeSseError } from "../stream.js";
+import { trackRequest } from "../events.js";
+
+function sendJson(res, status, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Content-Length": Buffer.byteLength(body) });
+  res.end(body);
+}
+
+function comboAttempts(db, name) {
+  const combo = getCombo(db, name);
+  if (!combo) return null;
+  return combo.models;
+}
+
+async function fetchUpstream(url, options) {
+  try {
+    return await fetch(url, { ...options, signal: AbortSignal.timeout(10 * 60 * 1000) });
+  } catch (error) {
+    const message = error?.name === "TimeoutError" ? "upstream timed out" : error?.message || String(error);
+    throw new UpstreamError(504, message, "upstream", true);
+  }
+}
+
+function logAttempt(db, { provider, model, endpoint, status, httpStatus, usage, ms, error }) {
+  recordUsage(db, {
+    provider,
+    model,
+    endpoint,
+    status,
+    httpStatus,
+    promptTokens: usage?.prompt_tokens,
+    completionTokens: usage?.completion_tokens,
+    ms,
+    error,
+  });
+}
+
+async function attemptCommandCode({ db, config, provider, model, body, stream }) {
+  const row = await ensureCredential(db, provider);
+  const built = buildCommandCodeRequest(model, body, row.data);
+  const response = await fetchUpstream(`${config.upstream.commandcode.replace(/\/+$/, "")}/alpha/generate`, {
+    method: "POST",
+    headers: commandCodeHeaders(built.apiKey, built.request.threadId, "text/event-stream"),
+    body: JSON.stringify(built.request),
+  });
+  if (!response.ok) throw await readUpstreamError(response, provider);
+  return { response, kind: "commandcode", row };
+}
+
+async function attemptOpenAI({ db, config, provider, model, body }) {
+  const row = await ensureCredential(db, provider);
+  const built = buildOpenAIUpstream(provider, model, body, row, config);
+  const response = await fetchUpstream(built.url, {
+    method: "POST",
+    headers: built.headers,
+    body: JSON.stringify(built.body),
+  });
+  if (!response.ok) throw await readUpstreamError(response, provider);
+  return { response, kind: "openai", row };
+}
+
+function normalizedBody(body, stream) {
+  return { ...body, stream };
+}
+
+export async function handleChat({ db, config, events }, req, res, rawBody, options = {}) {
+  let body;
+  try {
+    body = JSON.parse(rawBody || "{}");
+  } catch {
+    return sendJson(res, 400, errorPayload(400, "Invalid JSON body"));
+  }
+  if (!body || typeof body !== "object" || !body.model) {
+    return sendJson(res, 400, errorPayload(400, "Missing model"));
+  }
+
+  const requested = String(body.model);
+  const stream = body.stream === true;
+  const combo = comboAttempts(db, requested);
+  let attempts;
+  if (combo) {
+    if (!combo.length) return sendJson(res, 400, errorPayload(400, `Combo "${requested}" has no models`));
+    attempts = combo;
+  } else {
+    const parsed = parseModelRef(requested);
+    if (!parsed) return sendJson(res, 400, errorPayload(400, `Unknown model or combo: ${requested}`));
+    if (parsed.provider === "jev") {
+      return sendJson(res, 400, errorPayload(400, "Jev is a System One model; use POST /v1/systemone"));
+    }
+    attempts = [requested];
+  }
+
+  const track = trackRequest(events, req);
+  const onMeta = options.onMeta;
+  const traceMeta = (parsed, index, usage, started) =>
+    onMeta?.({
+      provider: parsed.provider,
+      model: parsed.model,
+      attempt: index + 1,
+      attempts: attempts.length,
+      fallback: index > 0,
+      ms: Date.now() - started,
+      usage: usage || null,
+    });
+  track("start");
+  let lastError = null;
+  for (let i = 0; i < attempts.length; i++) {
+    const ref = attempts[i];
+    const parsed = parseModelRef(ref);
+    if (!parsed || parsed.provider === "jev") {
+      lastError = new UpstreamError(400, `Invalid combo model: ${ref}`, "combo", false);
+      continue;
+    }
+    const started = Date.now();
+    track("provider", parsed.provider);
+    try {
+      const payload = normalizedBody(body, stream);
+      const result =
+        parsed.provider === "commandcode"
+          ? await attemptCommandCode({ db, config, provider: parsed.provider, model: parsed.model, body: payload, stream })
+          : await attemptOpenAI({ db, config, provider: parsed.provider, model: parsed.model, body: payload });
+
+      if (result.kind === "commandcode") {
+        if (!stream) {
+          let usage = null;
+          const completion = await commandCodeOnce(result.response, parsed.model, (u) => {
+            usage = u;
+          });
+          logAttempt(db, {
+            provider: parsed.provider,
+            model: parsed.model,
+            endpoint: "/v1/chat/completions",
+            status: "ok",
+            httpStatus: 200,
+            usage,
+            ms: Date.now() - started,
+          });
+          track("success", parsed.provider, 200);
+          return sendJson(res, 200, completion);
+        }
+        sseHeaders(res);
+        let usage = null;
+        try {
+          await streamCommandCode(
+            result.response,
+            res,
+            parsed.model,
+            (u) => {
+              usage = u;
+            },
+            () => traceMeta(parsed, i, usage, started),
+          );
+          logAttempt(db, {
+            provider: parsed.provider,
+            model: parsed.model,
+            endpoint: "/v1/chat/completions",
+            status: "ok",
+            httpStatus: 200,
+            usage,
+            ms: Date.now() - started,
+          });
+          track("success", parsed.provider, 200);
+        } catch (error) {
+          logAttempt(db, {
+            provider: parsed.provider,
+            model: parsed.model,
+            endpoint: "/v1/chat/completions",
+            status: "error",
+            httpStatus: 200,
+            ms: Date.now() - started,
+            error: error.message,
+          });
+          track("error", parsed.provider, error.status || 502);
+          writeSseError(res, error.status || 502, error.message);
+        }
+        return undefined;
+      }
+
+      if (!stream) {
+        let payloadJson;
+        try {
+          payloadJson = await result.response.json();
+        } catch {
+          throw new UpstreamError(502, `[${parsed.provider}] upstream returned invalid JSON`, parsed.provider, true);
+        }
+        logAttempt(db, {
+          provider: parsed.provider,
+          model: parsed.model,
+          endpoint: "/v1/chat/completions",
+          status: "ok",
+          httpStatus: 200,
+          usage: payloadJson?.usage,
+          ms: Date.now() - started,
+        });
+        track("success", parsed.provider, 200);
+        return sendJson(res, 200, payloadJson);
+      }
+
+      sseHeaders(res);
+      let usage = null;
+      try {
+        await relayOpenAIStream(
+          result.response,
+          res,
+          (u) => {
+            usage = u;
+          },
+          () => traceMeta(parsed, i, usage, started),
+        );
+        logAttempt(db, {
+          provider: parsed.provider,
+          model: parsed.model,
+          endpoint: "/v1/chat/completions",
+          status: "ok",
+          httpStatus: 200,
+          usage,
+          ms: Date.now() - started,
+        });
+        track("success", parsed.provider, 200);
+      } catch (error) {
+        logAttempt(db, {
+          provider: parsed.provider,
+          model: parsed.model,
+          endpoint: "/v1/chat/completions",
+          status: "error",
+          httpStatus: 200,
+          ms: Date.now() - started,
+          error: error.message,
+        });
+        track("error", parsed.provider, 502);
+        writeSseError(res, 502, error.message);
+      }
+      return undefined;
+    } catch (error) {
+      lastError = error;
+      logAttempt(db, {
+        provider: parsed.provider,
+        model: parsed.model,
+        endpoint: "/v1/chat/completions",
+        status: "error",
+        httpStatus: error.status || 502,
+        ms: Date.now() - started,
+        error: error.message,
+      });
+      const canRetry = i < attempts.length - 1;
+      if (!canRetry) {
+        track("error", parsed.provider, error.status || 502);
+        return sendJson(res, error.status || 502, errorPayload(error.status || 502, error.message, error.status === 401 ? "authentication_error" : undefined));
+      }
+      // A combo tries every seat, including on protocol/model errors (400/404) that
+      // only that provider cannot serve.
+      if (!combo && !(error.retryable ?? shouldFallback(error.status || 502))) {
+        track("error", parsed.provider, error.status || 502);
+        return sendJson(res, error.status || 502, errorPayload(error.status || 502, error.message, error.status === 401 ? "authentication_error" : undefined));
+      }
+      track("fallback", parsed.provider, error.status || 502);
+    }
+  }
+
+  const status = lastError?.status || 502;
+  track("error", null, status);
+  return sendJson(res, status, errorPayload(status, lastError?.message || "All providers failed"));
+}
+
+export { sendJson };

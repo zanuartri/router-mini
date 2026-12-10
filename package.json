@@ -1,0 +1,16 @@
+{
+  "name": "router-mini",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Small local OpenAI-compatible router for a few providers",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
+    "import": "node --disable-warning=ExperimentalWarning src/cli.js import-9router",
+    "keys": "node --disable-warning=ExperimentalWarning src/cli.js keys list"
+  }
+}

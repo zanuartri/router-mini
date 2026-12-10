@@ -1,0 +1,626 @@
+import assert from "node:assert/strict";
+import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import vm from "node:vm";
+import { spawnSync } from "node:child_process";
+import { after, before, test } from "node:test";
+import { createConfig } from "../src/config.js";
+import { startRouter } from "../src/app.js";
+import { createApiKey, hashKey } from "../src/auth.js";
+import { setCombo, upsertProvider } from "../src/db.js";
+import { clientLabel } from "../src/events.js";
+
+const requests = [];
+
+function readBody(req) {
+  return new Promise((resolve) => {
+    const chunks = [];
+    req.on("data", (chunk) => chunks.push(chunk));
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+  });
+}
+
+function json(res, status, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(status, { "Content-Type": "application/json" });
+  res.end(body);
+}
+
+function sse(res, chunks) {
+  res.writeHead(200, { "Content-Type": "text/event-stream" });
+  for (const item of chunks) res.write(`data: ${JSON.stringify(item)}\n\n`);
+  res.write("data: [DONE]\n\n");
+  res.end();
+}
+
+function ndjson(res, events) {
+  res.writeHead(200, { "Content-Type": "application/x-ndjson" });
+  for (const event of events) res.write(`${JSON.stringify(event)}\n`);
+  res.end();
+}
+
+function completion(text) {
+  return {
+    id: "chatcmpl-test",
+    object: "chat.completion",
+    created: 1,
+    model: "test-model",
+    choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: "stop" }],
+    usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 },
+  };
+}
+
+const commandCodeEvents = [
+  { type: "text-delta", text: "Hi " },
+  { type: "text-delta", text: "there" },
+  { type: "tool-input-start", id: "call_1", toolName: "lookup" },
+  { type: "tool-input-delta", id: "call_1", delta: '{"query":"x"}' },
+  { type: "tool-call", toolCallId: "call_1", toolName: "lookup", input: { query: "x" } },
+  { type: "finish-step", finishReason: "tool-calls", usage: { inputTokens: 5, outputTokens: 2 } },
+  { type: "finish" },
+];
+
+let upstream;
+let router;
+let tempDir;
+let apiKey;
+
+before(async () => {
+  upstream = http.createServer(async (req, res) => {
+    const bodyText = await readBody(req);
+    let body = {};
+    try {
+      body = JSON.parse(bodyText || "{}");
+    } catch {
+      body = {};
+    }
+    requests.push({ url: req.url, headers: req.headers, body });
+
+    if (req.url === "/alpha/generate") {
+      return ndjson(res, commandCodeEvents);
+    }
+    if (req.url === "/go/openai/v1/chat/completions") {
+      if (body.model === "broken") return json(res, 500, { error: { message: "boom" } });
+      if (body.model === "quota") return json(res, 429, { error: { message: "quota exhausted" } });
+      if (body.stream) {
+        return sse(res, [
+          { id: "c1", object: "chat.completion.chunk", created: 1, model: body.model, choices: [{ index: 0, delta: { role: "assistant", content: "hel" }, finish_reason: null }] },
+          { id: "c1", object: "chat.completion.chunk", created: 1, model: body.model, choices: [{ index: 0, delta: { content: "lo" }, finish_reason: null }] },
+          { id: "c1", object: "chat.completion.chunk", created: 1, model: body.model, choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 4, completion_tokens: 2, total_tokens: 6 } },
+        ]);
+      }
+      return json(res, 200, completion("hello"));
+    }
+    if (req.url === "/ds/chat/completions") {
+      return json(res, 200, completion("deepseek-ok"));
+    }
+    if (req.url === "/or/chat/completions") {
+      return json(res, 200, completion("openrouter-ok"));
+    }
+    if (req.url === "/or/embeddings") {
+      return json(res, 200, { object: "list", data: [{ object: "embedding", index: 0, embedding: [0.1, 0.2] }], usage: { prompt_tokens: 4 } });
+    }
+    if (req.url === "/jev/systemone") {
+      return json(res, 200, { model: "jev-1.13-free", answers: { match: { noul: 0.9 } }, usage: { input_tokens: 3, output_tokens: 1 } });
+    }
+    return json(res, 404, { error: { message: "unknown fake route" } });
+  });
+  await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
+  const fake = `http://127.0.0.1:${upstream.address().port}`;
+  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "router-mini-test-"));
+  const config = createConfig({
+    ROUTER_MINI_DATA_DIR: tempDir,
+    ROUTER_MINI_COMMANDCODE_BASE_URL: fake,
+    ROUTER_MINI_OPENCODE_GO_ROOT: `${fake}/go`,
+    ROUTER_MINI_DEEPSEEK_BASE_URL: `${fake}/ds`,
+    ROUTER_MINI_OPENROUTER_BASE_URL: `${fake}/or`,
+    ROUTER_MINI_JEV_BASE_URL: `${fake}/jev`,
+  });
+  router = await startRouter({ config, port: 0 });
+  apiKey = createApiKey(router.db, "test");
+  upsertProvider(router.db, "commandcode", "apiKey", { apiKey: "cc-key" }, "cc");
+  upsertProvider(router.db, "opencode-go", "apiKey", { apiKey: "go-key" }, "go");
+  upsertProvider(router.db, "deepseek", "apiKey", { apiKey: "ds-key" }, "ds");
+  upsertProvider(router.db, "openrouter", "apiKey", { apiKey: "or-key" }, "or");
+  setCombo(router.db, "fallback-test", ["ocg/broken", "ocg/quota", "cmc/deepseek/deepseek-v4-flash"]);
+  setCombo(router.db, "quota-test", ["ocg/quota", "cmc/deepseek/deepseek-v4-flash"]);
+  setCombo(router.db, "utama", ["ocg/deepseek-v4.1-flash", "cmc/deepseek/deepseek-v4-flash"]);
+});
+
+after(async () => {
+  await router?.close();
+  await new Promise((resolve) => upstream.close(resolve));
+  fs.rmSync(tempDir, { recursive: true, force: true });
+});
+
+async function call(pathname, { method = "GET", key = apiKey, body, headers = {}, redirect = "follow" } = {}) {
+  const isStringBody = typeof body === "string";
+  const response = await fetch(router.url + pathname, {
+    method,
+    headers: {
+      ...(key ? { Authorization: `Bearer ${key}` } : {}),
+      ...(body && !isStringBody ? { "Content-Type": "application/json" } : {}),
+      ...headers,
+    },
+    body: body ? (isStringBody ? body : JSON.stringify(body)) : undefined,
+    redirect,
+  });
+  const text = await response.text();
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = null;
+  }
+  return { response, text, json };
+}
+
+async function dashboardCookie() {
+  const response = await fetch(router.url + "/dashboard/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: router.url },
+    body: "password=1234",
+    redirect: "manual",
+  });
+  assert.equal(response.status, 303);
+  return (response.headers.get("set-cookie") || "").split(";")[0];
+}
+
+test("API and dashboard require credentials", async () => {
+  assert.equal((await call("/v1/models", { key: null })).response.status, 401);
+  assert.equal((await call("/v1/models", { key: "sk-wrong" })).response.status, 401);
+  assert.equal((await call("/v1/models")).response.status, 200);
+
+  const login = await call("/dashboard/login", {
+    method: "POST",
+    key: null,
+    body: "password=1234",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: router.url },
+    redirect: "manual",
+  });
+  assert.equal(login.response.status, 303, login.text);
+
+  const cross = await call("/dashboard/login", {
+    method: "POST",
+    key: null,
+    body: "password=1234",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: "http://evil.example" },
+  });
+  assert.equal(cross.response.status, 403);
+
+  const badHost = await new Promise((resolve, reject) => {
+    const req = http.request(
+      { host: "127.0.0.1", port: router.port, path: "/dashboard/login", headers: { Host: "evil.example" } },
+      (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      },
+    );
+    req.on("error", reject);
+    req.end();
+  });
+  assert.equal(badHost, 403);
+});
+
+test("sign-in takes the password only, default 1234 until changed by CLI", async () => {
+  const signIn = (body) =>
+    call("/dashboard/login", { method: "POST", key: null, body, headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: router.url }, redirect: "manual" });
+  const loginHtml = async () => (await call("/dashboard/login", { key: null })).text;
+  assert.match(await loginHtml(), /value="1234"/);
+  assert.equal((await signIn("password=1234")).response.status, 303);
+  const wrong = await signIn("password=4321");
+  assert.equal(wrong.response.status, 401);
+  assert.equal(wrong.response.headers.get("set-cookie"), null);
+  assert.equal((await signIn(`password=${apiKey}`)).response.status, 401);
+  assert.equal((await call("/v1/models", { key: "1234" })).response.status, 401);
+  assert.equal((await call("/dashboard", { key: null, headers: { Origin: "http://evil.example" } })).response.status, 403);
+
+  const changed = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", path.join(process.cwd(), "src", "cli.js"), "password"], {
+    env: { ...process.env, ROUTER_MINI_DATA_DIR: tempDir },
+    input: "s3cret\n",
+    encoding: "utf8",
+  });
+  assert.equal(changed.status, 0, changed.stderr);
+  assert.doesNotMatch(router.db.prepare("SELECT value FROM meta WHERE key = 'dashboard_password'").get().value, /s3cret/);
+  assert.equal((await signIn("password=1234")).response.status, 401);
+  assert.equal((await signIn("password=s3cret")).response.status, 303);
+  assert.doesNotMatch(await loginHtml(), /value="(1234|s3cret)"/);
+  router.db.prepare("DELETE FROM meta WHERE key = 'dashboard_password'").run();
+});
+
+test("models lists provider models and combos", async () => {
+  const { json } = await call("/v1/models");
+  const ids = json.data.map((m) => m.id);
+  assert.ok(ids.includes("cmc/deepseek/deepseek-v4-pro"));
+  assert.ok(ids.includes("ocg/deepseek-v4.1-flash"));
+  assert.ok(ids.includes("ds/deepseek-v4.1-flash"));
+  assert.ok(ids.includes("openrouter/openai/text-embedding-3-small"));
+  assert.ok(ids.includes("openrouter/baai/bge-m3"));
+  assert.ok(ids.includes("oc/jev-1.13-free"));
+  assert.ok(ids.includes("fallback-test"));
+});
+
+test("Command Code request translation, tools and non-stream aggregation", async () => {
+  const { response, json } = await call("/v1/chat/completions", {
+    method: "POST",
+    body: {
+      model: "cmc/deepseek/deepseek-v4-flash",
+      messages: [
+        { role: "system", content: "be brief" },
+        { role: "user", content: "look it up" },
+      ],
+      tools: [{ type: "function", function: { name: "lookup", description: "Lookup", parameters: { type: "object", properties: { query: { type: "string" } } } } }],
+    },
+  });
+  assert.equal(response.status, 200);
+  assert.equal(json.choices[0].message.content, "Hi there");
+  assert.equal(json.choices[0].message.tool_calls[0].id, "call_1");
+  assert.equal(json.choices[0].message.tool_calls[0].function.name, "lookup");
+  assert.equal(json.choices[0].message.tool_calls[0].function.arguments, '{"query":"x"}');
+  assert.equal(json.choices[0].finish_reason, "tool_calls");
+  assert.deepEqual(json.usage, { prompt_tokens: 5, completion_tokens: 2, total_tokens: 7 });
+
+  const upstreamCall = requests.find((r) => r.url === "/alpha/generate");
+  assert.equal(upstreamCall.body.params.system, "be brief");
+  assert.equal(upstreamCall.body.params.messages[0].role, "user");
+  assert.equal(upstreamCall.body.params.messages[0].content[0].text, "look it up");
+  assert.equal(upstreamCall.body.params.tools[0].input_schema.type, "object");
+  assert.equal(upstreamCall.body.params.stream, true);
+  assert.equal(upstreamCall.headers.authorization, "Bearer cc-key");
+  assert.ok(upstreamCall.headers["x-session-id"]);
+});
+
+test("Command Code streaming emits OpenAI chunks and tool calls", async () => {
+  const { response, text } = await call("/v1/chat/completions", {
+    method: "POST",
+    body: { model: "cmc/deepseek/deepseek-v4-flash", messages: [{ role: "user", content: "hi" }], stream: true },
+  });
+  assert.equal(response.status, 200);
+  const lines = text.split("\n\n").map((line) => line.trim()).filter(Boolean);
+  assert.equal(lines.at(-1), "data: [DONE]");
+  const chunks = lines.filter((line) => line.startsWith("data: {")).map((line) => JSON.parse(line.slice(6)));
+  assert.equal(chunks[0].choices[0].delta.role, "assistant");
+  assert.ok(chunks.some((chunk) => chunk.choices[0].delta.content === "Hi "));
+  assert.ok(chunks.some((chunk) => chunk.choices[0].delta.tool_calls?.[0]?.function?.name === "lookup"));
+  assert.ok(chunks.some((chunk) => chunk.choices[0].finish_reason === "tool_calls"));
+});
+
+test("OpenCode Go passes through streaming and sends session header", async () => {
+  const streamed = await call("/v1/chat/completions", {
+    method: "POST",
+    body: { model: "ocg/deepseek-v4.1-flash", messages: [{ role: "user", content: "hi" }], stream: true },
+  });
+  assert.equal(streamed.response.status, 200);
+  assert.match(streamed.text, /"content":"hel"/);
+  assert.match(streamed.text, /data: \[DONE\]/);
+  const upstreamCall = requests.find((r) => r.url === "/go/openai/v1/chat/completions");
+  assert.equal(upstreamCall.headers.authorization, "Bearer go-key");
+  assert.match(upstreamCall.headers["x-opencode-session"], /^ses_[a-f0-9]{32}$/);
+
+  const plain = await call("/v1/chat/completions", {
+    method: "POST",
+    body: { model: "ocg/deepseek-v4.1-flash", messages: [{ role: "user", content: "hi" }] },
+  });
+  assert.equal(plain.json.choices[0].message.content, "hello");
+});
+
+test("combo falls back on error and quota", async () => {
+  const errors = await call("/v1/chat/completions", {
+    method: "POST",
+    body: { model: "fallback-test", messages: [{ role: "user", content: "hi" }] },
+  });
+  assert.equal(errors.response.status, 200, errors.text);
+  assert.equal(errors.json.choices[0].message.content, "Hi there");
+
+  const quota = await call("/v1/chat/completions", {
+    method: "POST",
+    body: { model: "quota-test", messages: [{ role: "user", content: "hi" }] },
+  });
+  assert.equal(quota.response.status, 200);
+  assert.equal(quota.json.choices[0].message.content, "Hi there");
+});
+
+test("DeepSeek, OpenRouter and embeddings pass through", async () => {
+  const ds = await call("/v1/chat/completions", {
+    method: "POST",
+    body: { model: "deepseek/deepseek-v4.1-flash", messages: [{ role: "user", content: "hi" }] },
+  });
+  assert.equal(ds.json.choices[0].message.content, "deepseek-ok");
+  const dsCall = requests.find((r) => r.url === "/ds/chat/completions");
+  assert.equal(dsCall.body.model, "deepseek-flash");
+  assert.equal(dsCall.headers.authorization, "Bearer ds-key");
+
+  const or = await call("/v1/chat/completions", {
+    method: "POST",
+    body: { model: "openrouter/openai/gpt-4o-mini", messages: [{ role: "user", content: "hi" }] },
+  });
+  assert.equal(or.json.choices[0].message.content, "openrouter-ok");
+  assert.equal(or.response.headers.get("access-control-allow-origin"), null);
+
+  const emb = await call("/v1/embeddings", {
+    method: "POST",
+    body: { model: "openrouter/openai/text-embedding-3-small", input: "hello" },
+  });
+  assert.equal(emb.response.status, 200);
+  assert.deepEqual(emb.json.data[0].embedding, [0.1, 0.2]);
+  const embCall = requests.find((r) => r.url === "/or/embeddings");
+  assert.equal(embCall.body.model, "openai/text-embedding-3-small");
+  assert.equal(embCall.headers.authorization, "Bearer or-key");
+});
+
+test("provider API keys can be added from a file and via dashboard, replaced and removed", async () => {
+  const cliPath = path.join(process.cwd(), "src", "cli.js");
+  const env = { ...process.env, ROUTER_MINI_DATA_DIR: tempDir };
+  const keyFile = path.join(tempDir, "deepseek-key");
+  fs.writeFileSync(keyFile, "ds-key-from-file\n");
+
+  const added = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", cliPath, "providers", "add", "deepseek", "--key-file", keyFile], {
+    env,
+    encoding: "utf8",
+  });
+  assert.equal(added.status, 0, added.stderr);
+  assert.ok(!added.stdout.includes("ds-key-from-file"));
+  assert.equal(
+    JSON.parse(router.db.prepare("SELECT data FROM providers WHERE provider = 'deepseek'").get().data).apiKey,
+    "ds-key-from-file",
+  );
+
+  const argumentKey = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", cliPath, "providers", "add", "deepseek", "ds-key-as-argument"], {
+    env,
+    encoding: "utf8",
+  });
+  assert.notEqual(argumentKey.status, 0);
+  assert.match(argumentKey.stderr, /--key-file/);
+
+  const cookie = await dashboardCookie();
+  const removed = await call("/dashboard/providers/key", {
+    method: "POST",
+    key: null,
+    body: "provider=deepseek&action=remove",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: router.url, Cookie: cookie },
+    redirect: "manual",
+  });
+  assert.equal(removed.response.status, 303);
+  assert.equal(router.db.prepare("SELECT COUNT(*) AS n FROM providers WHERE provider = 'deepseek'").get().n, 0);
+  const noCredential = await call("/v1/chat/completions", {
+    method: "POST",
+    body: { model: "ds/deepseek-v4.1-flash", messages: [{ role: "user", content: "hi" }] },
+  });
+  assert.equal(noCredential.response.status, 401);
+
+  const saved = await call("/dashboard/providers/key", {
+    method: "POST",
+    key: null,
+    body: "provider=deepseek&key=ds-key-dashboard",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: router.url, Cookie: cookie },
+    redirect: "manual",
+  });
+  assert.equal(saved.response.status, 303);
+  const page = await call("/dashboard/providers", { key: null, headers: { Cookie: cookie } });
+  assert.equal(page.response.status, 200);
+  assert.match(page.text, /Replace key/);
+  assert.ok(!page.text.includes("ds-key-dashboard"));
+
+  const chat = await call("/v1/chat/completions", {
+    method: "POST",
+    body: { model: "ds/deepseek-v4.1-flash", messages: [{ role: "user", content: "hi" }] },
+  });
+  assert.equal(chat.response.status, 200);
+  const upstreamCall = requests.filter((r) => r.url === "/ds/chat/completions").at(-1);
+  assert.equal(upstreamCall.headers.authorization, "Bearer ds-key-dashboard");
+
+  const badProvider = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", cliPath, "providers", "add", "jev", "--key-file", keyFile], {
+    env,
+    encoding: "utf8",
+  });
+  assert.notEqual(badProvider.status, 0);
+});
+
+test("System One free Jev passthrough", async () => {
+  const result = await call("/v1/systemone", {
+    method: "POST",
+    body: { model: "oc/jev-1.13-free", state: "Example", questions: { match: { type: "noul", instructions: "?" } } },
+  });
+  assert.equal(result.response.status, 200);
+  assert.equal(result.json.answers.match.noul, 0.9);
+  const upstreamCall = requests.find((r) => r.url === "/jev/systemone");
+  assert.equal(upstreamCall.body.model, "jev-1.13-free");
+  assert.equal(upstreamCall.headers["x-opencode-client"], "desktop");
+  assert.equal((await call("/v1/systemone", { method: "POST", body: { model: "oc/jevv", state: "x", questions: {} } })).response.status, 400);
+});
+
+test("usage log records attempts", async () => {
+  const rows = router.db.prepare("SELECT provider, status FROM usage_log ORDER BY id").all();
+  assert.ok(rows.some((row) => row.provider === "commandcode" && row.status === "ok"));
+  assert.ok(rows.some((row) => row.provider === "opencode-go" && row.status === "error"));
+});
+
+test("event stream needs a session and reports fallback without any content", async () => {
+  assert.equal((await call("/dashboard/events", { key: null })).response.status, 401);
+  assert.equal((await call("/dashboard/events")).response.status, 401); // an API key header is not a session
+  const cookie = await dashboardCookie();
+  assert.equal((await call("/dashboard/events", { key: null, headers: { Cookie: cookie, Origin: "http://evil.example" } })).response.status, 403);
+
+  const abort = new AbortController();
+  const stream = await fetch(router.url + "/dashboard/events", { headers: { Cookie: cookie }, signal: abort.signal });
+  assert.equal(stream.status, 200);
+  assert.match(stream.headers.get("content-type"), /text\/event-stream/);
+
+  const chat = (model) =>
+    call("/v1/chat/completions", {
+      method: "POST",
+      headers: { "User-Agent": "opencode/1.0" },
+      body: { model, messages: [{ role: "user", content: "secret-prompt" }] },
+    });
+  await chat("quota-test");
+  await chat("ocg/broken");
+
+  let text = "";
+  const decoder = new TextDecoder();
+  for await (const part of stream.body) {
+    text += decoder.decode(part, { stream: true });
+    if (text.includes('"type":"error"')) break;
+  }
+  abort.abort();
+  const events = text.split("\n\n").filter((line) => line.startsWith("data: ")).map((line) => JSON.parse(line.slice(6)));
+  assert.deepEqual(
+    events.map((e) => [e.type, e.provider, e.status]),
+    [
+      ["start", null, null],
+      ["provider", "opencode-go", null],
+      ["fallback", "opencode-go", 429],
+      ["provider", "commandcode", null],
+      ["success", "commandcode", 200],
+      ["start", null, null],
+      ["provider", "opencode-go", null],
+      ["error", "opencode-go", 500],
+    ],
+  );
+  assert.ok(events.every((e) => e.client === "opencode"));
+  assert.doesNotMatch(text, /secret-prompt|go-key|Hi there|boom/);
+  assert.equal(clientLabel("OpenAI/JS 4.0"), "client");
+  assert.equal(clientLabel("pi/0.70 (win32)"), "pi");
+  assert.equal(clientLabel("omp/1.2"), "omp");
+});
+
+test("dashboard pages and assets render without secrets", async () => {
+  const cookie = await dashboardCookie();
+  for (const pathname of ["/dashboard", "/dashboard/playground", "/dashboard/providers", "/dashboard/usage", "/dashboard/combos", "/dashboard/keys"]) {
+    const result = await call(pathname, { key: null, headers: { Cookie: cookie } });
+    assert.equal(result.response.status, 200, pathname);
+    assert.doesNotMatch(result.text, /cc-key|go-key|or-key/);
+  }
+  for (const pathname of ["/dashboard/app.js", "/dashboard/app.css"]) {
+    assert.equal((await call(pathname, { key: null })).response.status, 200, pathname);
+  }
+  assert.equal((await call("/dashboard/quotas", { key: null })).response.status, 401);
+});
+
+test("route map gives each active client its own node and edge state", () => {
+  const sandbox = {
+    document: { documentElement: { dataset: {} }, querySelectorAll: () => [], addEventListener() {} },
+  };
+  vm.runInNewContext(fs.readFileSync(new URL("../src/ui/app.js", import.meta.url), "utf8"), sandbox);
+  const request = (client, extra) => ({ client: sandbox.clientKey(client), providers: new Map(), done: false, ...extra });
+  const state = sandbox.routeState([request("pi"), request("omp", { done: true, failed: true }), request("client")]);
+  assert.deepEqual([state.pi.status, state.pi.moving], ["active", true]);
+  assert.deepEqual([state.omp.status, state.omp.moving], ["failed", false]);
+  assert.equal(state.opencode, undefined);
+  assert.deepEqual(Array.from(sandbox.clientLayout(state), (n) => n.id), ["pi", "omp", "other"]);
+  assert.equal(sandbox.clientLayout({}).length, 0); // idle: the single Client node stays
+});
+
+test("playground streams through the dashboard session and reports routing details", async () => {
+  const cookie = await dashboardCookie();
+  const page = await call("/dashboard/playground", { key: null, headers: { Cookie: cookie } });
+  assert.equal(page.response.status, 200);
+  assert.match(page.text, /<option value="utama" selected>/);
+  assert.doesNotMatch(page.text, /type="password"/);
+
+  assert.equal((await call("/dashboard/playground/chat", { method: "POST", key: null, body: { prompt: "hi" } })).response.status, 401);
+  const cross = await call("/dashboard/playground/chat", {
+    method: "POST",
+    key: null,
+    body: { prompt: "hi" },
+    headers: { Origin: "http://evil.example", Cookie: cookie },
+  });
+  assert.equal(cross.response.status, 403);
+
+  const streamed = await call("/dashboard/playground/chat", {
+    method: "POST",
+    key: null,
+    body: { prompt: "secret-prompt", model: "utama" },
+    headers: { Origin: router.url, Cookie: cookie },
+  });
+  assert.equal(streamed.response.status, 200);
+  assert.match(streamed.text, /"content":"hel"/);
+  assert.match(streamed.text, /"content":"lo"/);
+  const meta = streamed.text
+    .split("\n")
+    .filter((line) => line.startsWith("data: {"))
+    .map((line) => JSON.parse(line.slice(6)))
+    .find((chunk) => chunk.router_mini).router_mini;
+  assert.equal(meta.provider, "opencode-go");
+  assert.equal(meta.providerName, "OpenCode Go");
+  assert.deepEqual([meta.attempt, meta.attempts, meta.fallback], [1, 2, false]);
+  assert.ok(meta.ms >= 0);
+  assert.deepEqual(meta.usage, { prompt_tokens: 4, completion_tokens: 2, total_tokens: 6 });
+  assert.doesNotMatch(streamed.text, /go-key/);
+
+  const fallback = await call("/dashboard/playground/chat", {
+    method: "POST",
+    key: null,
+    body: { prompt: "again", model: "quota-test", effort: "high" },
+    headers: { Origin: router.url, Cookie: cookie },
+  });
+  assert.equal(fallback.response.status, 200);
+  assert.match(fallback.text, /"content":"Hi "/);
+  assert.match(fallback.text, /"content":"there"/);
+  const fallbackMeta = fallback.text
+    .split("\n")
+    .filter((line) => line.startsWith("data: {"))
+    .map((line) => JSON.parse(line.slice(6)))
+    .find((chunk) => chunk.router_mini).router_mini;
+  assert.equal(fallbackMeta.provider, "commandcode");
+  assert.deepEqual([fallbackMeta.attempt, fallbackMeta.attempts, fallbackMeta.fallback], [2, 2, true]);
+  assert.equal(requests.filter((r) => r.url === "/alpha/generate").at(-1).body.params.model, "deepseek/deepseek-v4-flash");
+});
+
+test("quota checks can be disabled, cached and given a fetch period", async () => {
+  const cookie = await dashboardCookie();
+  const isQuotaRequest = (url) =>
+    /^\/(alpha\/(whoami|billing)|go\/v1\/usage|ds\/user\/balance|or\/credits)/.test(url);
+  const providerCalls = () => requests.filter((request) => isQuotaRequest(request.url)).length;
+  const save = async (body) => {
+    const saved = await call("/dashboard/quotas/settings", {
+      method: "POST",
+      key: null,
+      body,
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: router.url, Cookie: cookie },
+      redirect: "manual",
+    });
+    assert.equal(saved.response.status, 303);
+    return saved;
+  };
+
+  const enabled = await save("enabled=1&interval=300&back=/dashboard/providers");
+  assert.equal(enabled.response.headers.get("location"), "/dashboard/providers");
+  const before = providerCalls();
+  const first = await call("/dashboard/quotas", { key: null, headers: { Cookie: cookie } });
+  assert.equal(first.response.status, 200);
+  assert.equal(first.json.enabled, true);
+  assert.equal(first.json.intervalSeconds, 300);
+  assert.equal(first.json.cached, false);
+  assert.equal(first.json.quotas.length, 5);
+  const afterFirst = providerCalls();
+  assert.ok(afterFirst > before);
+
+  const second = await call("/dashboard/quotas", { key: null, headers: { Cookie: cookie } });
+  assert.equal(second.json.cached, true);
+  assert.equal(second.json.fetchedAt, first.json.fetchedAt);
+  assert.equal(providerCalls(), afterFirst);
+
+  const manual = await call("/dashboard/quotas?refresh=1", { key: null, headers: { Cookie: cookie } });
+  assert.equal(manual.json.cached, false);
+  assert.ok(providerCalls() > afterFirst);
+
+  const disabled = await save("interval=300&back=/dashboard");
+  assert.equal(disabled.response.headers.get("location"), "/dashboard");
+  const beforeOff = providerCalls();
+  const off = await call("/dashboard/quotas", { key: null, headers: { Cookie: cookie } });
+  assert.equal(off.json.enabled, false);
+  assert.deepEqual(off.json.quotas, []);
+  assert.equal(providerCalls(), beforeOff);
+  const providersPage = await call("/dashboard/providers", { key: null, headers: { Cookie: cookie } });
+  assert.match(providersPage.text, /Balance checks are off/);
+  assert.doesNotMatch(providersPage.text, /id="check-quota"/);
+  assert.match(providersPage.text, /name="enabled" value="1">/);
+  assert.match(providersPage.text, /data-quota="deepseek">off</);
+
+  await save("enabled=1&interval=5&back=/dashboard/providers");
+  const clamped = await call("/dashboard/quotas", { key: null, headers: { Cookie: cookie } });
+  assert.equal(clamped.json.intervalSeconds, 15);
+  await save("enabled=1&interval=60&back=/dashboard/providers");
+});

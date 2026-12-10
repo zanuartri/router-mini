@@ -1,0 +1,248 @@
+# router-mini
+
+A small, local, OpenAI-compatible router for a handful of providers. It keeps every
+provider key and client key in one place, exposes a single `/v1` endpoint, and adds
+ordered fallback ("combos") plus a password-protected dashboard.
+
+It is an independent rewiring of ideas from [9router](https://github.com/decolua/9router)
+(MIT). Runtime is plain Node: `node:http` and `node:sqlite`, no dependencies, no build step.
+
+![router-mini dashboard showing the live route map and recent activity](docs/dashboard.png)
+
+## Requirements
+
+- Node.js 22.13 or newer (24.x recommended). `node:sqlite` must be available without a flag.
+- Windows, macOS or Linux. The server only listens on loopback.
+
+## Install and start
+
+No dependencies, so no `npm install` step is needed.
+
+```sh
+git clone <this-repo> router-mini
+cd router-mini
+npm start
+```
+
+The server prints its URL and data directory:
+
+```text
+router-mini listening on http://127.0.0.1:20129
+data dir: C:\Users\<you>\AppData\Local\router-mini
+dashboard: http://127.0.0.1:20129/dashboard
+```
+
+Open <http://127.0.0.1:20129/dashboard> and sign in with the default password `1234`.
+
+## Data, keys and providers
+
+The SQLite database and all secrets live outside the repository, in
+`%LOCALAPPDATA%\router-mini` on Windows and `~/router-mini` elsewhere.
+Set `ROUTER_MINI_DATA_DIR` to move it.
+
+Provider API keys can be added from the **Providers** page, or from a single-line file
+(the key is never accepted as a command-line argument):
+
+```sh
+node src/cli.js providers add deepseek --key-file path/to/deepseek-key
+node src/cli.js providers add openrouter --key-file path/to/openrouter-key
+node src/cli.js providers remove deepseek
+```
+
+Accepted provider ids: `commandcode`, `opencode-go`, `deepseek`, `openrouter`.
+Free Jev (`oc/...`) needs no key.
+
+Model ids keep the 9router aliases:
+
+| Prefix | Provider |
+| --- | --- |
+| `cmc/` | Command Code |
+| `ocg/` | OpenCode Go |
+| `ds/` | DeepSeek |
+| `or/` or `openrouter/` | OpenRouter |
+| `oc/` | Free Jev |
+
+Example: `cmc/deepseek/deepseek-v4-flash`, `ocg/glm-5.3`, `ds/deepseek-chat`.
+
+### Importing from 9router (optional)
+
+`npm run import` reads `%APPDATA%\9router\db\data.sqlite` read-only and copies Command Code
+and OpenCode Go connections, API keys and compatible combos. Use another database path or
+replace existing entries with:
+
+```sh
+npm run import -- --db /path/to/data.sqlite
+npm run import -- --force
+```
+
+## Combos and fallback
+
+A combo is a bare model name (no `/`) that maps to an ordered list of `provider/model`
+seats. Requests try each seat in order; an error, quota failure or unsupported model
+moves to the next seat. Create and reorder combos on the **Combo** page, for example:
+
+```text
+utama
+cmc/deepseek/deepseek-v4-flash
+ocg/deepseek-v4-flash
+ds/deepseek-chat
+```
+
+Then send `"model": "utama"`. Combos can mix providers; each attempt is logged separately
+in Usage.
+
+## Dashboard
+
+- Default password: `1234`. Change it with `node src/cli.js password`, which reads the new
+  password from stdin, stores a salted scrypt hash and does not echo it.
+- The dashboard and API are loopback-only: the server binds `127.0.0.1`, rejects any
+  non-loopback `Host` header, and rejects cross-origin writes and dashboard reads.
+- Pages: Dashboard (live route map over SSE), Playground, Providers (keys, quotas), Usage,
+  Combo, API key. Sessions use an HttpOnly, SameSite=Strict cookie valid for 7 days.
+- Playground sends one prompt as the signed-in dashboard user, so no API key is pasted. Pick
+  a model or combo (default `utama`), optionally set reasoning effort, and read the streamed
+  answer with the provider that answered, whether fallback happened, latency and tokens.
+- Balance and quota checks can be switched off, and their fetch period is configurable on
+  the Providers page (default 60 seconds, minimum 15). Results are cached for that period,
+  so page loads do not call provider APIs again; **Check quota** bypasses the cache.
+
+## Create a client key
+
+```sh
+node src/cli.js keys create --name laptop
+node src/cli.js keys list
+```
+
+The full key is printed once; only a prefix and its SHA-256 hash are stored. All `/v1`
+calls need `Authorization: Bearer <key>` or `x-api-key: <key>`. The dashboard password
+does not work on `/v1`.
+
+Smoke test:
+
+```sh
+curl -H "Authorization: Bearer <key>" http://127.0.0.1:20129/v1/models
+```
+
+## Connect a client
+
+Any OpenAI-compatible client works with base URL `http://127.0.0.1:20129/v1` and a key
+created above.
+
+**pi** (`~/.pi/agent/models.json`) — provider with `"api": "openai-completions"` and the
+router model id:
+
+```json
+{
+  "providers": {
+    "router-mini": {
+      "baseUrl": "http://127.0.0.1:20129/v1",
+      "api": "openai-completions",
+      "apiKey": "sk-rm-...",
+      "models": [{ "id": "cmc/deepseek/deepseek-v4-flash", "name": "DeepSeek V4 Flash", "reasoning": true, "input": ["text"], "contextWindow": 200000, "maxTokens": 64000 }]
+    }
+  }
+}
+```
+
+Reasoning level: `pi --thinking low|medium|high`.
+
+**omp** (`~/.omp/agent/models.yml`) — same provider shape in YAML:
+
+```yaml
+providers:
+  router-mini:
+    baseUrl: http://127.0.0.1:20129/v1
+    api: openai-completions
+    apiKey: sk-rm-...
+    models:
+      - id: cmc/deepseek/deepseek-v4-flash
+        name: DeepSeek V4 Flash
+        reasoning: true
+        input: ["text"]
+        contextWindow: 200000
+        maxTokens: 64000
+        supportsTools: true
+```
+
+Select with `--model router-mini/<model>`; reasoning levels use the
+`router-mini/<model>:low|medium|high` form.
+
+**opencode 2** (`~/.config/opencode/opencode.json`) — use the OpenAI-compatible package;
+`baseURL` must end in `/v1`:
+
+```json
+{
+  "model": "router-mini/utama",
+  "providers": {
+    "router-mini": {
+      "name": "router-mini",
+      "package": "aisdk:@ai-sdk/openai-compatible",
+      "settings": { "baseURL": "http://127.0.0.1:20129/v1", "apiKey": "sk-rm-..." },
+      "models": {
+        "utama": {
+          "name": "utama",
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
+          "limit": { "context": 200000, "output": 32000 },
+          "variants": [
+            { "id": "low", "body": { "reasoning_effort": "low" } },
+            { "id": "medium", "body": { "reasoning_effort": "medium" } },
+            { "id": "high", "body": { "reasoning_effort": "high" } }
+          ]
+        }
+      }
+    }
+  }
+}
+```
+The example routes to a combo named `utama`; replace it with any routed model id.
+
+Reasoning effort is forwarded only when the client sends `reasoning_effort` in the request
+body (Command Code translation and pass-through providers both keep it).
+
+## Endpoints
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /v1/chat/completions` | OpenAI chat, streaming and non-streaming, tools |
+| `GET /v1/models` | Configured providers, models and combos |
+| `POST /v1/embeddings` | OpenRouter embeddings |
+| `POST /v1/systemone` | Free Jev passthrough |
+| `GET /dashboard` | Dashboard (password session) |
+
+Command Code is translated to its `/alpha/generate` NDJSON protocol; OpenCode Go,
+DeepSeek and OpenRouter are passed through as OpenAI chat. Quotas come from each
+provider's own usage or balance endpoint.
+
+## Autostart on Windows
+
+1. Press `Win+R`, run `shell:startup`, and put a shortcut in the folder that opens.
+2. Point the shortcut at `cmd.exe` with arguments
+   `/c cd /d C:\path\to\router-mini && npm start`.
+3. Set the shortcut to **Run: Minimized** if you do not want a console window.
+
+The server keeps running until that window is closed or the process is stopped.
+
+## Security notes
+
+- Do not expose port 20129 through a proxy, tunnel or port forward. There is no TLS,
+  and loopback-only checks are not a substitute for network access control.
+- Change the dashboard password before first use. `1234` is a well-known default.
+- Provider keys are stored in plaintext in the local SQLite database; client keys are
+  stored as SHA-256 hashes. Protect the data directory and never commit it.
+- Request/response content is not logged. Usage rows contain provider, model, status,
+  token counts and upstream error text. The SSE route map carries no prompts or keys.
+- Traffic to providers goes directly from this machine and is visible to each provider.
+
+## Test
+
+```sh
+npm test
+```
+
+Tests use local fake upstream servers; they cover translation, streaming, tools, combos
+and fallback, embeddings, System One, auth, dashboard origin checks, playground streaming
+and quota caching.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

@@ -1,0 +1,570 @@
+import fs from "node:fs";
+import { createApiKey, getDashboardSession, isValidPassword, listApiKeys, revokeApiKey, signSession } from "./auth.js";
+import { deleteCombo, getMeta, listCombos, listProviders, recentUsage, setCombo, setMeta, setProviderActive, usageSince } from "./db.js";
+import { MODEL_CATALOG, PROVIDERS, parseModelRef } from "./catalog.js";
+import { allQuotas } from "./usage.js";
+import { API_KEY_PROVIDERS, removeProviderApiKey, setProviderApiKey } from "./providerAdmin.js";
+import { errorPayload } from "./errors.js";
+import { sameOrigin } from "./net.js";
+import { handleChat } from "./handlers/chat.js";
+
+const esc = (value) =>
+  String(value ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+
+const ASSETS = {
+  "/dashboard/app.css": ["text/css; charset=utf-8", new URL("./ui/app.css", import.meta.url)],
+  "/dashboard/app.js": ["text/javascript; charset=utf-8", new URL("./ui/app.js", import.meta.url)],
+};
+
+const providerName = (id) => (id === "jev" ? "Jev Free" : PROVIDERS[id]?.name || id || "—");
+const clock = (ts) => new Date(ts).toLocaleTimeString("en-GB");
+const day = (ts) => new Date(ts).toLocaleDateString("en-US", { dateStyle: "medium" });
+
+const ICONS = {
+  rail: "M3 5h18v14H3z M9 5v14 M16 9l-3 3 3 3",
+  dashboard: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
+  play: "M8 5l11 7-11 7z",
+  provider: "M4 4h16v6H4z M4 14h16v6H4z M7 7h1 M7 17h1",
+  usage: "M4 4v16h16 M8 15v-3 M13 15V8 M18 15V5",
+  combo: "M3 7h17m-4-4 4 4-4 4 M21 17H4m4-4-4 4 4 4",
+  "api-key": "M9 14a5 5 0 1 1 4-6l8 0v4h-3v3h-4l-2-2",
+  theme: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 0v18",
+  exit: "M11 4H4v16h7 M9 12h12m-5-5 5 5-5 5",
+};
+
+const icon = (name) =>
+  `<svg class="nav-icon icon-${name}" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="${ICONS[name]}"/></svg>`;
+
+const NAV = [
+  ["/dashboard", "dashboard", "Dashboard"],
+  ["/dashboard/playground", "play", "Playground"],
+  ["/dashboard/providers", "provider", "Providers"],
+  ["/dashboard/usage", "usage", "Usage"],
+  ["/dashboard/combos", "combo", "Combo"],
+  ["/dashboard/keys", "api-key", "API key"],
+];
+
+const BRAND = `<span class="brand"><span class="mark" aria-hidden="true">↳</span>router-mini</span>`;
+
+function chrome(current, host) {
+  const links = NAV.map(
+    ([href, name, label]) =>
+      `<a href="${href}" aria-label="${label}" title="${label}"${href === current ? ' aria-current="page"' : ""}>${icon(name)}<span class="nav-label">${label}</span></a>`,
+  ).join("");
+  return `<header id="chrome"><div class="bar"><div class="sidebar-top">${BRAND}<button id="sidebar-toggle" type="button" aria-controls="dashboard-nav" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar">${icon("rail")}</button></div><nav id="dashboard-nav" aria-label="Dashboard">${links}</nav><div class="theme-control"><button type="button" class="theme-launch" aria-haspopup="dialog" aria-label="Theme" title="Theme">${icon("theme")}<span class="nav-label">Theme</span></button><form method="post" action="/dashboard/logout"><button class="exit" aria-label="Sign out" title="Sign out">${icon("exit")}<span class="nav-label">Sign out</span></button></form><span class="host">${esc(host)}</span></div></div></header>`;
+}
+
+const THEME_OPTIONS = [
+  ["dark", "Dark"],
+  ["light", "Light"],
+  ["soft", "Soft neo-brutalism"],
+]
+  .map(([id, label]) => `<button type="button" class="theme-option" data-theme-choice="${id}"><span class="swatch" aria-hidden="true"></span>${label}</button>`)
+  .join("");
+
+const DIALOGS = `<dialog id="themes" aria-labelledby="theme-title"><form method="dialog"><h2 id="theme-title">Appearance</h2><div class="theme-options" role="group" aria-label="Theme options">${THEME_OPTIONS}</div><div class="actions"><button class="primary">Done</button></div></form></dialog><dialog id="confirm-dialog" aria-labelledby="confirm-title"><form method="dialog"><h2 id="confirm-title"></h2><p>Clients using this configuration will lose access.</p><div class="actions"><button value="cancel">Cancel</button><button class="primary" value="ok">Confirm</button></div></form></dialog>`;
+
+function page(title, body, { current, host, flash } = {}) {
+  const signedIn = Boolean(current);
+  return `<!doctype html><html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · router-mini</title><link rel="stylesheet" href="/dashboard/app.css"><script src="/dashboard/app.js"></script></head><body>${signedIn ? chrome(current, host) : ""}<main${signedIn ? "" : ' class="signed-out"'}>${body}<output id="result" aria-live="polite"${flash && !flash.ok ? ' class="error"' : ""}>${esc(flash?.message || "")}</output></main>${DIALOGS}</body></html>`;
+}
+
+const top = (title, subtitle, aside = "") => `<div class="top"><div><h1>${title}</h1><p>${subtitle}</p></div>${aside}</div>`;
+
+const QUOTA_MIN_SECONDS = 15;
+const QUOTA_MAX_SECONDS = 86_400;
+const QUOTA_FALLBACK_SECONDS = 60;
+
+const SKELETON_CARDS = Array.from(
+  { length: 5 },
+  () =>
+    `<div class="quota-card skeleton-card" aria-hidden="true"><span class="skeleton sk-line sk-title"></span><span class="skeleton sk-line"></span><span class="skeleton sk-meter"></span><span class="skeleton sk-line sk-short"></span></div>`,
+).join("");
+const QUOTA_GRID = `<div class="quota-grid" aria-busy="true">${SKELETON_CARDS}</div>`;
+
+function quotaSettings(db) {
+  const enabled = getMeta(db, "quota_enabled") !== "0";
+  const raw = Number(getMeta(db, "quota_interval_seconds"));
+  const seconds =
+    Number.isFinite(raw) && raw >= QUOTA_MIN_SECONDS ? Math.min(QUOTA_MAX_SECONDS, Math.round(raw)) : QUOTA_FALLBACK_SECONDS;
+  return { enabled, seconds };
+}
+
+function quotaGrid(db) {
+  if (!quotaSettings(db).enabled) {
+    return `<p class="empty quota-off">Balance checks are off. <a href="/dashboard/providers">Turn them on in Providers</a>.</p>`;
+  }
+  return QUOTA_GRID;
+}
+
+const quotasMarkup = (db) => `<h2 class="subhead">Provider limits &amp; balances</h2>${quotaGrid(db)}`;
+
+function quotaSettingsForm(db) {
+  const { enabled, seconds } = quotaSettings(db);
+  return `<form class="quota-settings" method="post" action="/dashboard/quotas/settings"><input type="hidden" name="back" value="/dashboard/providers"><label><input type="checkbox" name="enabled" value="1"${enabled ? " checked" : ""}> Balance and quota checks</label><label>Refresh every <input type="number" name="interval" value="${seconds}" min="${QUOTA_MIN_SECONDS}" max="${QUOTA_MAX_SECONDS}" step="15" inputmode="numeric" aria-label="Quota refresh period in seconds"> seconds</label><button>Save</button></form><p class="quota-note" id="quota-updated">Cached for ${seconds} seconds, so page loads do not call provider APIs again.</p>`;
+}
+
+function sendHtml(res, status, html) {
+  res.writeHead(status, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "no-store",
+    "Content-Security-Policy":
+      "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  });
+  res.end(html);
+}
+
+function sendData(res, status, payload) {
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+  res.end(JSON.stringify(payload));
+}
+
+function redirect(res, location) {
+  res.writeHead(303, { Location: location });
+  res.end();
+}
+
+function loginPage(db, message = "") {
+  const prefill = isValidPassword(db, "1234") ? ' value="1234"' : "";
+  return page(
+    "Sign in",
+    `<header class="login-header">${BRAND}<button type="button" class="theme-launch" aria-haspopup="dialog">${icon("theme")} Appearance</button></header>
+    <div class="login"><h1>Sign in</h1><p>Enter your password to open the dashboard.</p>
+    <form method="post" action="/dashboard/login"><label for="secret">Password</label><div class="key-input"><input id="secret" name="password" type="password" required placeholder="Enter your password"${prefill} autocomplete="current-password" autocapitalize="off" spellcheck="false"${message ? ' aria-invalid="true"' : ""}><button type="button" id="key-visibility" aria-controls="secret" aria-label="Show password">Show</button></div><output class="error">${esc(message)}</output><button class="primary">Sign in</button></form></div>`,
+  );
+}
+
+// Quota checks call the providers; results are cached for the configured period.
+const quotaCache = new WeakMap();
+
+const quotaSnapshot = (settings, entry, cached) => ({
+  enabled: true,
+  intervalSeconds: settings.seconds,
+  fetchedAt: entry.at,
+  cached,
+  quotas: entry.data,
+});
+
+async function quotas(db, config, refresh) {
+  const settings = quotaSettings(db);
+  if (!settings.enabled) {
+    return { enabled: false, intervalSeconds: settings.seconds, fetchedAt: null, cached: false, quotas: [] };
+  }
+  const cached = quotaCache.get(db);
+  if (!refresh && cached?.at && Date.now() - cached.at < settings.seconds * 1000) {
+    return quotaSnapshot(settings, cached, true);
+  }
+  if (cached?.pending) return cached.pending;
+  const pending = allQuotas(db, config).then((rows) => {
+    const entry = { at: Date.now(), data: rows.map((quota) => ({ ...quota, name: providerName(quota.provider) })) };
+    quotaCache.set(db, entry);
+    return quotaSnapshot(settings, entry, false);
+  });
+  quotaCache.set(db, { at: cached?.at || 0, data: cached?.data, pending });
+  return pending;
+}
+
+function streamEvents(events, res) {
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Accel-Buffering": "no",
+  });
+  res.write(": connected\n\n");
+  const send = (event) => res.write(`data: ${JSON.stringify(event)}\n\n`);
+  const heartbeat = setInterval(() => res.write(": ping\n\n"), 25_000);
+  events.on("route", send);
+  res.on("close", () => {
+    clearInterval(heartbeat);
+    events.off("route", send);
+  });
+}
+
+export async function handleDashboard({ db, config, events }, req, res, url, method, rawBody) {
+  const pathname = url.pathname.replace(/(.)\/$/, "$1");
+  const host = req.headers.host;
+
+  const asset = ASSETS[pathname];
+  if (asset && method === "GET") {
+    res.writeHead(200, { "Content-Type": asset[0], "Cache-Control": "no-cache" });
+    return res.end(fs.readFileSync(asset[1]));
+  }
+
+  const session = getDashboardSession(db, req);
+
+  if (pathname === "/dashboard/login") {
+    if (method === "POST") {
+      const password = new URLSearchParams(rawBody || "").get("password") || "";
+      if (!isValidPassword(db, password)) return sendHtml(res, 401, loginPage(db, "Wrong password."));
+      res.setHeader("Set-Cookie", `rm_session=${encodeURIComponent(signSession(db))}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800`);
+      return redirect(res, "/dashboard");
+    }
+    if (session) return redirect(res, "/dashboard");
+    return sendHtml(res, 200, loginPage(db));
+  }
+
+  if (!session) return sendHtml(res, 401, loginPage(db, "Sign in required."));
+
+  if (pathname === "/dashboard/events" && method === "GET") {
+    if (!sameOrigin(req, req.socket.localPort)) return sendData(res, 403, errorPayload(403, "Cross-origin requests are not allowed"));
+    return streamEvents(events, res);
+  }
+  if (pathname === "/dashboard/quotas" && method === "GET") {
+    return sendData(res, 200, await quotas(db, config, url.searchParams.get("refresh") === "1"));
+  }
+  if (pathname === "/dashboard/quotas/settings" && method === "POST") {
+    const params = new URLSearchParams(rawBody || "");
+    const interval = Number(params.get("interval"));
+    setMeta(db, "quota_enabled", params.get("enabled") === "1" ? "1" : "0");
+    setMeta(
+      db,
+      "quota_interval_seconds",
+      String(
+        Number.isFinite(interval)
+          ? Math.min(QUOTA_MAX_SECONDS, Math.max(QUOTA_MIN_SECONDS, Math.round(interval)))
+          : QUOTA_FALLBACK_SECONDS,
+      ),
+    );
+    quotaCache.delete(db);
+    const back = ["/dashboard", "/dashboard/providers", "/dashboard/usage"].includes(params.get("back"))
+      ? params.get("back")
+      : "/dashboard";
+    return redirect(res, back);
+  }
+
+  if (pathname === "/dashboard/logout" && method === "POST") {
+    res.setHeader("Set-Cookie", "rm_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0");
+    return redirect(res, "/dashboard/login");
+  }
+
+  if (pathname === "/dashboard") return dashboardPage(db, res, host);
+  if (pathname === "/dashboard/playground" && method === "GET") return playgroundPage(db, res, host);
+  if (pathname === "/dashboard/playground/chat" && method === "POST") return playgroundChat({ db, config, events }, req, res, rawBody);
+  if (pathname === "/dashboard/providers") return providersPage(db, config, res, url, host);
+  if (pathname === "/dashboard/providers/key" && method === "POST") {
+    const params = new URLSearchParams(rawBody || "");
+    const provider = params.get("provider") || "";
+    quotaCache.delete(db);
+    try {
+      if (params.get("action") === "remove") {
+        removeProviderApiKey(db, provider);
+        return redirect(res, `/dashboard/providers?notice=${encodeURIComponent(`Removed ${provider} key.`)}`);
+      }
+      setProviderApiKey(db, provider, params.get("key"));
+      return redirect(res, `/dashboard/providers?notice=${encodeURIComponent(`Saved ${provider} key.`)}`);
+    } catch (error) {
+      return redirect(res, `/dashboard/providers?error=${encodeURIComponent(error.message)}`);
+    }
+  }
+  if (pathname === "/dashboard/providers/toggle" && method === "POST") {
+    const params = new URLSearchParams(rawBody || "");
+    const id = params.get("id");
+    quotaCache.delete(db);
+    if (id) setProviderActive(db, id, params.get("active") === "1");
+    return redirect(res, "/dashboard/providers");
+  }
+  if (pathname === "/dashboard/usage") return usagePage(db, res, host);
+  if (pathname === "/dashboard/combos") return combosPage(db, res, method, rawBody, host);
+  if (pathname === "/dashboard/keys") return keysPage(db, res, method, rawBody, host);
+
+  return sendHtml(res, 404, page("Not found", `<h1>Not found</h1><p><a href="/dashboard">Back to the dashboard</a></p>`, { current: pathname, host }));
+}
+
+function providerState(rows, id) {
+  if (id === "jev") return "Connected";
+  const matching = rows.filter((row) => row.provider === id);
+  if (!matching.length) return "Key required";
+  return matching.some((row) => row.active) ? "Connected" : "Disabled";
+}
+
+const MAP_POSITIONS = {
+  commandcode: [77, 24],
+  "opencode-go": [80, 69],
+  deepseek: [50, 87],
+  openrouter: [20, 69],
+  jev: [22, 24],
+};
+
+const mapNode = (id, name, sub, [x, y], extra = "") =>
+  `<div class="node${extra}" data-node="${id}" style="left:${x}%;top:${y}%"><b>${name}</b><small>${sub}</small></div>`;
+
+function dashboardPage(db, res, host) {
+  const rows = listProviders(db);
+  const providers = Object.entries(MAP_POSITIONS)
+    .map(([id, position]) => {
+      const state = providerState(rows, id);
+      return mapNode(id, esc(providerName(id)), state === "Connected" ? "Ready" : state, position);
+    })
+    .join("");
+  const activity = recentUsage(db, 5)
+    .map((row) => {
+      const ok = row.status === "ok";
+      return `<li><span class="${ok ? "good" : "error"}" aria-hidden="true">${ok ? "✓" : "×"}</span><div><b>${ok ? "Success" : "Failed attempt"}</b><small>${esc(providerName(row.provider))} · ${esc(row.http_status)}</small></div><time>${esc(clock(row.ts))}</time></li>`;
+    })
+    .join("");
+  const body = `${top("Dashboard", "Routing overview", `<span class="pill mono"><i class="dot warning"></i><span id="live">Connecting</span></span>`)}
+  <div class="dashboard-grid">
+  <div class="mapbox"><div class="map-head"><h2>Route map</h2></div>
+  <div class="graph" id="graph" role="group" aria-label="Live routes through router-mini to five providers">
+  ${mapNode("client", "client", "Client", [50, 12])}${mapNode("router", "router-mini", "/v1", [50, 49], " router")}${providers}
+  </div>
+  <div class="map-foot"><div><output id="route-state" aria-live="polite">Waiting for requests</output><p id="route-detail"></p></div></div></div>
+  <aside class="activity" aria-labelledby="activity-title"><h2 id="activity-title">Recent activity</h2><ol id="activity">${activity}</ol>${activity ? "" : `<p id="activity-empty">No requests yet.</p>`}</aside>
+  </div>${quotasMarkup(db)}`;
+  return sendHtml(res, 200, page("Dashboard", body, { current: "/dashboard", host }));
+}
+
+function providersPage(db, config, res, url, host) {
+  const rows = listProviders(db);
+  const quotaOn = quotaSettings(db).enabled;
+  const details = Object.keys(PROVIDERS)
+    .map((id) => {
+      const state = providerState(rows, id);
+      const matching = rows.filter((row) => row.provider === id);
+      const name = esc(providerName(id));
+      const keyed = API_KEY_PROVIDERS.includes(id);
+      const keyForm = keyed
+        ? `<form method="post" action="/dashboard/providers/key"><input type="hidden" name="provider" value="${id}"><input type="password" name="key" required aria-label="API key ${name}" placeholder="New API key" autocomplete="new-password"><button class="primary">${matching.length ? "Replace key" : "Add key"}</button></form>`
+        : "";
+      const actions = [
+        ...matching.map(
+          (row) =>
+            `<form method="post" action="/dashboard/providers/toggle"><input type="hidden" name="id" value="${esc(row.id)}"><input type="hidden" name="active" value="${row.active ? "0" : "1"}"><button>${row.active ? "Disable" : "Enable"}</button></form>`,
+        ),
+        keyed && matching.length
+          ? `<form method="post" action="/dashboard/providers/key" data-confirm="Remove ${name} key"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="remove"><button class="danger">Remove key</button></form>`
+          : "",
+      ].join("");
+      return `<details><summary class="row"><span><b>${name}</b><small>${id} · ${(MODEL_CATALOG[id] || []).length} models</small></span><span class="${state === "Connected" ? "ok" : ""}">${state}</span>${quotaOn ? `<span data-quota="${id}" class="skeleton sk-inline" aria-label="Loading quota"></span>` : `<span data-quota="${id}">off</span>`}<span class="chev" aria-hidden="true">›</span></summary><div class="expand"><p>Aliases: ${esc(PROVIDERS[id].aliases.join(", "))}</p>${keyForm}<div class="actions">${actions}</div></div></details>`;
+    })
+    .join("");
+  const notice = url.searchParams.get("notice");
+  const error = url.searchParams.get("error");
+  const body = `${top("Providers", "Model connections and quotas.", quotaOn ? `<button type="button" id="check-quota">Check quota</button>` : "")}
+
+  <h2 class="subhead">Provider limits &amp; balances</h2>${quotaSettingsForm(db)}${quotaGrid(db)}<h2 class="subhead">Connections</h2><div class="panel"><div class="row labels"><span>Provider</span><span>Status</span><span>Quota / balance</span></div>${details}</div>
+  <p class="foot">Secrets stay in ${esc(config.dataDir)}. Import connections once with <code>npm run import</code>.</p>`;
+  const flash = notice ? { ok: true, message: notice } : error ? { ok: false, message: error } : null;
+  return sendHtml(res, 200, page("Providers", body, { current: "/dashboard/providers", host, flash }));
+}
+
+const PLAYGROUND_EFFORT = [
+  ["", "Default"],
+  ["low", "Low"],
+  ["medium", "Medium"],
+  ["high", "High"],
+];
+
+function playgroundModelOptions(db) {
+  const combos = listCombos(db).map((combo) => combo.name);
+  const models = Object.entries(PROVIDERS)
+    .filter(([id]) => id !== "jev")
+    .flatMap(([id, provider]) => {
+      const alias = provider.aliases.at(-1) || id;
+      return (MODEL_CATALOG[id] || [])
+        .filter((entry) => (entry[4] || "llm") === "llm")
+        .map(([model, name]) => ({ value: `${alias}/${model}`, label: `${name} · ${model}`, group: provider.name }));
+    });
+  const values = [...combos, ...models.map((model) => model.value)];
+  const preferred = values.includes("utama") ? "utama" : values[0] || "";
+  const option = (value, label) =>
+    `<option value="${esc(value)}"${value === preferred ? " selected" : ""}>${esc(label)}</option>`;
+  const groups = [];
+  if (combos.length) groups.push(`<optgroup label="Combos">${combos.map((name) => option(name, name)).join("")}</optgroup>`);
+  for (const [group, list] of Map.groupBy(models, (model) => model.group)) {
+    groups.push(`<optgroup label="${esc(group)}">${list.map((model) => option(model.value, model.label)).join("")}</optgroup>`);
+  }
+  return groups.join("");
+}
+
+function playgroundPage(db, res, host) {
+  const effort = PLAYGROUND_EFFORT.map(
+    ([value, label]) => `<option value="${value}">${label}</option>`,
+  ).join("");
+  const body = `${top("Playground", "Send one prompt through the router and watch the streamed answer.")}
+  <section class="panel playground"><form id="playground-form">
+  <div class="playground-controls"><label for="playground-model">Model or combo<select id="playground-model" name="model">${playgroundModelOptions(db)}</select></label><label for="playground-effort">Effort<select id="playground-effort" name="effort">${effort}</select></label></div>
+  <label for="playground-prompt">Prompt</label><textarea id="playground-prompt" name="prompt" rows="5" required placeholder="Ask anything…"></textarea>
+  <div class="actions"><button class="primary" type="submit">Send</button><button type="button" id="playground-stop" hidden>Stop</button></div>
+  </form></section>
+  <section class="answer-panel" id="playground-result" hidden aria-live="polite"><div class="answer-head"><h2>Answer</h2><span class="pill mono" id="playground-status" hidden></span></div>
+  <div class="skeleton-lines" id="playground-skeleton" hidden aria-hidden="true"><span class="skeleton sk-line"></span><span class="skeleton sk-line"></span><span class="skeleton sk-line sk-short"></span></div>
+  <pre class="answer-text" id="playground-answer"></pre>
+  <dl class="playground-meta"><div><dt>Provider</dt><dd id="meta-provider">—</dd></div><div><dt>Fallback</dt><dd id="meta-fallback">—</dd></div><div><dt>Latency</dt><dd id="meta-latency">—</dd></div><div><dt>Tokens</dt><dd id="meta-tokens">—</dd></div></dl></section>`;
+  return sendHtml(res, 200, page("Playground", body, { current: "/dashboard/playground", host }));
+}
+
+async function playgroundChat(ctx, req, res, rawBody) {
+  let input;
+  try {
+    input = JSON.parse(rawBody || "{}");
+  } catch {
+    return sendData(res, 400, errorPayload(400, "Invalid JSON body"));
+  }
+  const prompt = typeof input.prompt === "string" ? input.prompt.trim() : "";
+  if (!prompt) return sendData(res, 400, errorPayload(400, "Prompt is required"));
+  if (prompt.length > 20_000) return sendData(res, 400, errorPayload(400, "Prompt is too long (20000 characters max)"));
+  const model = typeof input.model === "string" && input.model.trim() ? input.model.trim() : "utama";
+  const effort = ["low", "medium", "high"].includes(input.effort) ? input.effort : "";
+  const body = {
+    model,
+    stream: true,
+    messages: [{ role: "user", content: prompt }],
+    ...(effort ? { reasoning_effort: effort } : {}),
+  };
+  return handleChat(ctx, req, res, JSON.stringify(body), {
+    onMeta: (info) => {
+      if (res.writableEnded) return;
+      res.write(`data: ${JSON.stringify({ router_mini: { ...info, providerName: providerName(info.provider) } })}\n\n`);
+    },
+  });
+}
+
+const HOUR = 3_600_000;
+const compact = (n) => new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(n);
+
+function lineChart(title, values, labels, unit) {
+  const max = Math.max(...values) || 1;
+  const x = (i) => (i / (values.length - 1)) * 100;
+  const y = (v) => 100 - (v / max) * 100;
+  const summary = values.map((v, i) => (v ? `${labels[i]}: ${v}${unit}` : "")).filter(Boolean).join(", ") || "no data";
+  const ticks = [1, 2 / 3, 1 / 3, 0].map((f) => `<span>${compact(max * f)}${unit}</span>`).join("");
+  const guides = ["0", "33.33", "66.67", "100"].map((t) => `<i class="guide" style="top:${t}%"></i>`).join("");
+  const line = values.map((v, i) => `${x(i)},${y(v)}`).join(" ");
+  const dots = values.map((v, i) => `<i class="plot-dot" style="left:${x(i)}%;top:${y(v)}%" title="${labels[i]} · ${v}${unit}"></i>`).join("");
+  return `<figure class="chart"><figcaption><h2>${title}</h2></figcaption><div class="plot" role="img" aria-label="${title} by hour. ${summary}"><div class="y-axis mono" aria-hidden="true">${ticks}</div><div class="plot-area" aria-hidden="true">${guides}<svg viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="${line}"/></svg>${dots}</div><div class="x-axis mono" aria-hidden="true"><span>${labels[0]}</span><span>${labels[12]}</span><span>${labels.at(-1)}</span></div></div></figure>`;
+}
+
+function usagePage(db, res, host) {
+  // Last 24 clock hours, including the running one.
+  const start = Math.floor(Date.now() / HOUR) * HOUR - 23 * HOUR;
+  const buckets = Array.from({ length: 24 }, () => ({ tokens: 0, requests: 0, failed: 0 }));
+  const groups = new Map();
+  const byProvider = new Map();
+  for (const row of usageSince(db, new Date(start).toISOString())) {
+    const tokens = (row.prompt_tokens || 0) + (row.completion_tokens || 0);
+    const failed = row.status === "ok" ? 0 : 1;
+    const bucket = buckets[Math.min(23, Math.floor((Date.parse(row.ts) - start) / HOUR))];
+    const key = `${row.provider} ${row.model}`;
+    const group = groups.get(key) || { provider: row.provider, model: row.model, requests: 0, tokens: 0, failed: 0 };
+    groups.set(key, group);
+    for (const target of [bucket, group]) {
+      target.tokens += tokens;
+      target.requests += 1;
+      target.failed += failed;
+    }
+    byProvider.set(row.provider, (byProvider.get(row.provider) || 0) + 1);
+  }
+  const total = (key) => buckets.reduce((sum, bucket) => sum + bucket[key], 0);
+  const requests = total("requests");
+  const failed = total("failed");
+  const labels = buckets.map((_, i) => clock(start + i * HOUR).slice(0, 5));
+  const percent = (part, whole) => (whole ? Math.round((part / whole) * 1000) / 10 : 0);
+  const bars = Object.keys(PROVIDERS)
+    .map((id) => {
+      const count = byProvider.get(id) || 0;
+      return `<li><span>${esc(providerName(id))}</span><div class="bar-track" aria-hidden="true"><i style="width:${percent(count, requests)}%"></i></div><b>${count}</b></li>`;
+    })
+    .join("");
+  const groupRows = [...groups.values()]
+    .sort((a, b) => b.requests - a.requests)
+    .map(
+      (g) =>
+        `<div class="row" role="row"><span role="cell"><b>${esc(providerName(g.provider))}</b><small>${esc(g.model)}</small></span><span role="cell">${g.requests}</span><span role="cell">${compact(g.tokens)}</span><span role="cell">${g.failed}</span></div>`,
+    )
+    .join("");
+  const recent = recentUsage(db, 50)
+    .map((row) => {
+      const ok = row.status === "ok";
+      const tokens = row.prompt_tokens || row.completion_tokens ? `${row.prompt_tokens} / ${row.completion_tokens}` : "—";
+      return `<details><summary class="row"><span><b>${esc(providerName(row.provider))}</b><small>${esc(clock(row.ts))} · ${esc(row.model)}</small></span><span class="${ok ? "" : "error"}">${esc(row.http_status)} · ${ok ? "OK" : "Error"}</span><span>${tokens}</span><span class="chev" aria-hidden="true">›</span></summary><div class="expand"><p>${esc(row.endpoint)} · ${esc(row.ms)} ms · ${esc(day(row.ts))}</p>${row.error ? `<p>${esc(row.error)}</p>` : ""}</div></details>`;
+    })
+    .join("");
+  const errorRates = buckets.map((b) => percent(b.failed, b.requests));
+  const body = `${top("Usage", "Last 24 hours, local time. Each fallback attempt counts as a request.")}
+  <div class="metrics" aria-label="Usage totals"><div class="metric"><small>Tokens</small><b>${compact(total("tokens"))}</b></div><div class="metric"><small>Requests</small><b>${requests}</b></div><div class="metric"><small>Error rate</small><b${failed ? ' class="warning"' : ""}>${percent(failed, requests)}%</b><small>${failed} failed requests</small></div></div>
+  <div class="charts">${lineChart("Tokens over time", buckets.map((b) => b.tokens), labels, "")}${lineChart("Requests over time", buckets.map((b) => b.requests), labels, "")}<figure class="chart"><figcaption><h2>Requests by provider</h2><small>${requests} requests in the selected window</small></figcaption><ol class="provider-bars">${bars}</ol></figure>${lineChart("Error rate over time", errorRates, labels, "%")}</div>
+  ${quotasMarkup(db)}
+  <h2 class="subhead">Provider and model</h2><div class="usage-table" role="table" aria-label="Usage by provider and model"><div class="row labels" role="row"><span role="columnheader">Provider / model</span><span role="columnheader">Requests</span><span role="columnheader">Tokens</span><span role="columnheader">Errors</span></div>${groupRows || `<p class="empty">No requests in the last 24 hours.</p>`}</div>
+  <h2 class="subhead">Recent requests</h2><div class="panel"><div class="row labels"><span>Request</span><span>Result</span><span>Input / output tokens</span></div>${recent || `<p class="empty">No requests yet.</p>`}</div>`;
+  return sendHtml(res, 200, page("Usage", body, { current: "/dashboard/usage", host }));
+}
+
+const seatName = (seat) => (seat ? providerName(parseModelRef(seat)?.provider || seat) : "—");
+
+const modelOrder = (models, label) =>
+  `<textarea name="models" rows="${Math.min(10, Math.max(3, models.length))}" required ${label} placeholder="cmc/deepseek/deepseek-v4.1-flash&#10;ocg/deepseek-v4.1-flash">${esc(models.join("\n"))}</textarea>`;
+
+function combosPage(db, res, method, rawBody, host) {
+  let flash = null;
+  if (method === "POST") {
+    const params = new URLSearchParams(rawBody || "");
+    const name = (params.get("name") || "").trim();
+    try {
+      if (params.get("action") === "delete") {
+        if (name) deleteCombo(db, name);
+        flash = { ok: true, message: `Deleted combo ${name}.` };
+      } else {
+        const models = (params.get("models") || "")
+          .split("\n")
+          .map((line) => line.trim())
+          .filter(Boolean);
+        if (!name || models.length === 0) throw new Error("Combo name and at least one model are required.");
+        for (const model of models) {
+          if (!model.includes("/")) throw new Error(`Invalid model seat: ${model}`);
+        }
+        setCombo(db, name, models);
+        flash = { ok: true, message: `Saved combo ${name} with ${models.length} models.` };
+      }
+    } catch (error) {
+      flash = { ok: false, message: error.message };
+    }
+  }
+
+  const combos = listCombos(db)
+    .map((combo) => {
+      const name = esc(combo.name);
+      const [primary, ...rest] = combo.models;
+      const order = combo.models.map((m, i) => `${i + 1}. ${m}`).join(" → ");
+      return `<details><summary class="row"><span><b>${name}</b><small>${combo.models.length} routes</small></span><span>${esc(seatName(primary))}</span><span>${esc(rest.map(seatName).join(", ") || "—")}</span><span class="chev" aria-hidden="true">›</span></summary><div class="expand"><p>${esc(order)}</p><form method="post" action="/dashboard/combos"><input type="hidden" name="name" value="${name}">${modelOrder(combo.models, 'aria-label="Fallback model order"')}<button class="primary">Save</button></form><form method="post" action="/dashboard/combos" data-confirm="Delete combo ${name}"><input type="hidden" name="name" value="${name}"><input type="hidden" name="action" value="delete"><button class="danger">Delete combo</button></form></div></details>`;
+    })
+    .join("");
+  const body = `${top("Combo", "Ordered model routes for automatic fallback.", `<button type="button" class="primary" data-open="new-combo">Create combo</button>`)}
+  <div class="panel"><div class="row labels"><span>Combo</span><span>Primary</span><span>Fallback</span></div>${combos || `<p class="empty">No combos yet.</p>`}</div>
+  <dialog id="new-combo" aria-labelledby="new-combo-title"><form method="post" action="/dashboard/combos"><h2 id="new-combo-title">Create combo</h2><label>Combo name <input name="name" required></label><label>Model order (one provider/model per line)${modelOrder([], "")}</label><div class="actions"><button formmethod="dialog" formnovalidate>Cancel</button><button class="primary">Create</button></div></form></dialog>`;
+  return sendHtml(res, 200, page("Combo", body, { current: "/dashboard/combos", host, flash }));
+}
+
+function keysPage(db, res, method, rawBody, host) {
+  let newKey = null;
+  let flash = null;
+  if (method === "POST") {
+    const params = new URLSearchParams(rawBody || "");
+    if (params.get("action") === "revoke") {
+      revokeApiKey(db, params.get("id") || "");
+      flash = { ok: true, message: "Key revoked." };
+    } else {
+      newKey = createApiKey(db, (params.get("name") || "dashboard").trim() || "dashboard");
+    }
+  }
+  const rows = listApiKeys(db)
+    .map((row) => {
+      const action = row.active
+        ? `<p>Revoke this key to disconnect the client.</p><form method="post" action="/dashboard/keys" data-confirm="Revoke key"><input type="hidden" name="action" value="revoke"><input type="hidden" name="id" value="${esc(row.id)}"><button class="danger">Revoke key</button></form>`
+        : "<p>This key has been revoked.</p>";
+      return `<details><summary class="row"><span><b>${esc(row.name)}</b><small>${esc(row.prefix)}</small></span><span class="${row.active ? "ok" : ""}">${row.active ? "Active" : "Revoked"}</span><span>${esc(day(row.created_at))}</span><span class="chev" aria-hidden="true">›</span></summary><div class="expand">${action}</div></details>`;
+    })
+    .join("");
+  const body = `${top("API key", "Credentials for clients using the local router.", `<button type="button" class="primary" data-open="new-key">Create key</button>`)}
+  ${newKey ? `<div class="new-key"><p class="ok">New key (shown once):</p><code>${esc(newKey)}</code></div>` : ""}
+  <div class="panel"><div class="row labels"><span>Name / prefix</span><span>Status</span><span>Created</span></div>${rows || `<p class="empty">No keys.</p>`}</div>
+  <dialog id="new-key" aria-labelledby="new-key-title"><form method="post" action="/dashboard/keys"><h2 id="new-key-title">Create key</h2><label>Client name <input name="name" required placeholder="Key name"></label><div class="actions"><button formmethod="dialog" formnovalidate>Cancel</button><button class="primary">Create</button></div></form></dialog>`;
+  return sendHtml(res, 200, page("API key", body, { current: "/dashboard/keys", host, flash }));
+}
+
+export { esc };

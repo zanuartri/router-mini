@@ -1,0 +1,467 @@
+// Loaded in <head>: apply the theme before first paint.
+const THEMES = ["dark", "light", "soft"];
+const store = {
+  get(key) { try { return localStorage.getItem(key); } catch { return null; } },
+  set(key, value) { try { localStorage.setItem(key, value); } catch { /* ignore */ } },
+};
+function applyTheme(value) {
+  const theme = THEMES.includes(value) ? value : "light";
+  document.documentElement.dataset.theme = theme;
+  for (const button of document.querySelectorAll("[data-theme-choice]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.themeChoice === theme));
+  }
+}
+applyTheme(store.get("router-mini-theme"));
+
+const el = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+};
+
+document.addEventListener("DOMContentLoaded", () => {
+  const $ = (selector) => document.querySelector(selector);
+  applyTheme(document.documentElement.dataset.theme);
+
+  document.addEventListener("click", (event) => {
+    const target = event.target.closest("button");
+    if (!target) return;
+    if (target.matches(".theme-launch")) $("#themes").showModal();
+    if (target.dataset.themeChoice) {
+      applyTheme(target.dataset.themeChoice);
+      store.set("router-mini-theme", target.dataset.themeChoice);
+    }
+    if (target.dataset.open) document.getElementById(target.dataset.open).showModal();
+    if (target.id === "key-visibility") {
+      const input = $("#secret");
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      target.textContent = show ? "Hide" : "Show";
+      target.setAttribute("aria-label", show ? "Hide password" : "Show password");
+    }
+  });
+
+  document.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (!form.dataset.confirm) return;
+    event.preventDefault();
+    const dialog = $("#confirm-dialog");
+    $("#confirm-title").textContent = form.dataset.confirm;
+    dialog.returnValue = "";
+    dialog.onclose = () => { if (dialog.returnValue === "ok") form.submit(); };
+    dialog.showModal();
+  });
+
+  const toggle = $("#sidebar-toggle");
+  if (toggle) {
+    const narrow = matchMedia("(max-width:640px)");
+    const setSidebar = (compact) => {
+      document.body.classList.toggle("sidebar-compact", compact);
+      const label = compact ? "Expand sidebar" : "Collapse sidebar";
+      toggle.setAttribute("aria-expanded", String(!compact));
+      toggle.setAttribute("aria-label", label);
+      toggle.title = label;
+    };
+    const initial = () => setSidebar(narrow.matches || store.get("router-mini-sidebar") === "compact");
+    initial();
+    narrow.addEventListener("change", initial);
+    toggle.addEventListener("click", () => {
+      const compact = !document.body.classList.contains("sidebar-compact");
+      setSidebar(compact);
+      if (!narrow.matches) store.set("router-mini-sidebar", compact ? "compact" : "wide");
+    });
+  }
+
+  if ($(".quota-grid")) {
+    loadQuotas(false);
+    $("#check-quota")?.addEventListener("click", () => loadQuotas(true));
+  }
+  if ($("#playground-form")) playground();
+  if ($("#graph")) routeMap();
+});
+
+function quotaText(q) {
+  const n = (v) => Number(v).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  if (q.isBalance) return q.currency ? `${q.currency} ${n(q.remaining)} left` : `${n(q.remaining)} credits left`;
+  if (q.percent) return `${n(q.used)}% used`;
+  return `${n(q.used)} / ${n(q.total)} used`;
+}
+
+let quotaTimer = null;
+
+async function loadQuotas(refresh) {
+  const result = document.getElementById("result");
+  const button = document.getElementById("check-quota");
+  const grids = [...document.querySelectorAll(".quota-grid")];
+  const cells = [...document.querySelectorAll("[data-quota]")];
+  clearTimeout(quotaTimer);
+  if (refresh) result.textContent = "Checking balances…";
+  button?.setAttribute("disabled", "");
+  let payload;
+  try {
+    const response = await fetch("/dashboard/quotas" + (refresh ? "?refresh=1" : ""));
+    if (!response.ok) throw new Error(String(response.status));
+    payload = await response.json();
+  } catch {
+    result.textContent = "Balance check failed.";
+    for (const grid of grids) {
+      grid.removeAttribute("aria-busy");
+      grid.replaceChildren(el("p", { className: "empty", textContent: "Balance check failed." }));
+    }
+    for (const cell of cells) {
+      cell.className = "";
+      cell.textContent = "unavailable";
+    }
+    button?.removeAttribute("disabled");
+    return;
+  }
+  const quotas = payload.quotas || [];
+  if (!payload.enabled) {
+    for (const grid of grids) {
+      grid.removeAttribute("aria-busy");
+      grid.replaceChildren(
+        el("p", { className: "empty" }, "Balance checks are off. ", el("a", { href: "/dashboard/providers", textContent: "Turn them on in Providers" })),
+      );
+    }
+    for (const cell of cells) {
+      cell.className = "";
+      cell.textContent = "off";
+    }
+    if (refresh) result.textContent = "Balance checks are off.";
+    return;
+  }
+  if (refresh) result.textContent = "Balances updated.";
+
+  const card = (quota) => {
+    const node = el("article", { className: "quota-card" }, el("h3", { textContent: quota.name }));
+    if (quota.plan) node.append(el("small", { textContent: quota.plan }));
+    if (!quota.ok || !quota.quotas?.length) {
+      node.append(el("strong", { textContent: "unavailable" }), el("small", { textContent: quota.message || "No quota data." }));
+    }
+    for (const q of quota.quotas || []) {
+      node.append(el("strong", { textContent: quotaText(q) }), el("small", { textContent: q.name }));
+      if (q.total > 0 && (!q.isBalance || q.used > 0)) {
+        const meter = el("meter", { max: q.total, value: q.used });
+        meter.setAttribute("aria-label", `${quota.name} ${q.name}: ${quotaText(q)}`);
+        node.append(meter);
+      }
+      if (q.resetAt) node.append(el("small", { textContent: "Resets " + new Date(q.resetAt).toLocaleString("en-US") }));
+    }
+    return node;
+  };
+  for (const grid of grids) {
+    grid.removeAttribute("aria-busy");
+    grid.replaceChildren(...quotas.map(card));
+  }
+  for (const cell of cells) {
+    const quota = quotas.find((item) => item.provider === cell.dataset.quota);
+    // A balance comes first; for windowed limits show the fullest one, which is what blocks requests.
+    let q = quota?.ok ? quota.quotas?.[0] : null;
+    if (q && !q.isBalance) q = quota.quotas.reduce((a, b) => (b.used / b.total > a.used / a.total ? b : a));
+    cell.className = "";
+    cell.textContent = !q ? "unavailable" : q.isBalance ? quotaText(q) : `${quotaText(q)} (${q.name})`;
+  }
+  button?.removeAttribute("disabled");
+  const note = document.getElementById("quota-updated");
+  const seconds = Math.max(15, Number(payload.intervalSeconds) || 60);
+  if (note) {
+    note.textContent = `Updated ${new Date(payload.fetchedAt).toLocaleTimeString("en-US")} · cached for ${seconds} seconds.`;
+  }
+  const schedule = () => {
+    quotaTimer = setTimeout(() => (document.hidden ? schedule() : loadQuotas(false)), seconds * 1000);
+  };
+  schedule();
+}
+
+function playground() {
+  const form = document.getElementById("playground-form");
+  const prompt = document.getElementById("playground-prompt");
+  const send = form.querySelector('button[type="submit"]');
+  const stop = document.getElementById("playground-stop");
+  const panel = document.getElementById("playground-result");
+  const status = document.getElementById("playground-status");
+  const answer = document.getElementById("playground-answer");
+  const skeleton = document.getElementById("playground-skeleton");
+  const result = document.getElementById("result");
+  const meta = {
+    provider: document.getElementById("meta-provider"),
+    fallback: document.getElementById("meta-fallback"),
+    latency: document.getElementById("meta-latency"),
+    tokens: document.getElementById("meta-tokens"),
+  };
+  const setStatus = (text) => {
+    status.hidden = !text;
+    status.textContent = text || "";
+  };
+  const resetMeta = () => {
+    for (const node of Object.values(meta)) node.textContent = "—";
+  };
+  const showMeta = (info) => {
+    meta.provider.textContent = info.providerName || info.provider || "—";
+    meta.fallback.textContent = info.fallback ? `Yes · attempt ${info.attempt} of ${info.attempts}` : "No";
+    meta.latency.textContent = `${Number(info.ms).toLocaleString("en-US")} ms`;
+    meta.tokens.textContent = usageText(info.usage);
+  };
+  const usageText = (usage) =>
+    usage
+      ? `${Number(usage.prompt_tokens || 0).toLocaleString("en-US")} in / ${Number(usage.completion_tokens || 0).toLocaleString("en-US")} out`
+      : "—";
+
+  let controller = null;
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (controller) return;
+    const text = prompt.value.trim();
+    if (!text) return;
+    controller = new AbortController();
+    result.textContent = "";
+    answer.textContent = "";
+    answer.classList.add("streaming");
+    resetMeta();
+    panel.hidden = false;
+    skeleton.hidden = false;
+    setStatus("Streaming");
+    send.disabled = true;
+    stop.hidden = false;
+    const started = performance.now();
+    let usage = null;
+    let received = false;
+    let streamError = null;
+    try {
+      const response = await fetch("/dashboard/playground/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: form.elements.model.value, effort: form.elements.effort.value, prompt: text }),
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        throw new Error(data?.error?.message || `Request failed (${response.status})`);
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let index;
+        while ((index = buffer.indexOf("\n")) >= 0) {
+          const line = buffer.slice(0, index).trim();
+          buffer = buffer.slice(index + 1);
+          if (!line.startsWith("data:")) continue;
+          const payload = line.slice(5).trim();
+          if (!payload || payload === "[DONE]") continue;
+          let chunk;
+          try {
+            chunk = JSON.parse(payload);
+          } catch {
+            continue;
+          }
+          if (chunk.router_mini) {
+            showMeta(chunk.router_mini);
+            continue;
+          }
+          if (chunk.error) {
+            streamError = chunk.error.message || "Upstream error";
+            break;
+          }
+          if (chunk.usage) usage = chunk.usage;
+          const delta = chunk.choices?.[0]?.delta;
+          const content = typeof delta?.content === "string" ? delta.content : "";
+          if (content) {
+            if (!received) {
+              received = true;
+              skeleton.hidden = true;
+            }
+            answer.textContent += content;
+          }
+        }
+        if (streamError) break;
+      }
+      if (streamError) throw new Error(streamError);
+      skeleton.hidden = true;
+      if (usage && meta.tokens.textContent === "—") meta.tokens.textContent = usageText(usage);
+      if (meta.latency.textContent === "—") meta.latency.textContent = `${Math.round(performance.now() - started)} ms`;
+      setStatus("Done");
+    } catch (error) {
+      if (error.name === "AbortError") {
+        setStatus("Stopped");
+      } else {
+        result.textContent = error.message;
+        setStatus("Error");
+      }
+    } finally {
+      controller = null;
+      send.disabled = false;
+      stop.hidden = true;
+      answer.classList.remove("streaming");
+      skeleton.hidden = true;
+    }
+  });
+  stop.addEventListener("click", () => controller?.abort());
+}
+
+const CLIENTS = ["pi", "omp", "opencode", "other"];
+function clientKey(label) { return CLIENTS.includes(label) ? label : "other"; }
+
+// Union of everything in flight (or just finished), per edge. Each client edge sees only its own requests.
+function routeState(requests) {
+  const rank = { active: 1, limited: 2, failed: 3 };
+  const state = {};
+  const paint = (name, status, moving, reverse) => {
+    const edge = (state[name] ||= { status: "", moving: false, reverse: false });
+    if ((rank[status] || 0) >= (rank[edge.status] || 0)) edge.status = status;
+    if (moving) Object.assign(edge, { moving, reverse });
+  };
+  for (const request of requests) {
+    paint(request.client, request.failed ? "failed" : "active", !request.failed, request.done);
+    for (const [provider, info] of request.providers) paint(provider, info.status, info.moving, info.reverse);
+  }
+  return state;
+}
+
+// Active clients share the top row in a fixed order, so nodes do not swap places.
+function clientLayout(state) {
+  const shown = CLIENTS.filter((id) => state[id]);
+  return shown.map((id, i) => ({ id, x: ((i + 0.5) / shown.length) * 100, y: shown.length > 1 ? 8.5 : 12 }));
+}
+
+function routeMap() {
+  const graph = document.getElementById("graph");
+  const nodes = Object.fromEntries([...graph.querySelectorAll("[data-node]")].map((node) => [node.dataset.node, node]));
+  const names = Object.fromEntries(Object.entries(nodes).map(([id, node]) => [id, node.querySelector("b").textContent]));
+  const idle = Object.fromEntries(Object.entries(nodes).map(([id, node]) => [id, node.querySelector("small").textContent]));
+  const providerIds = Object.keys(nodes).filter((id) => id !== "client" && id !== "router");
+  for (const id of CLIENTS) {
+    nodes[id] = el("div", { className: "node client-node", hidden: true }, el("b", { textContent: id }), el("small", { textContent: "Client" }));
+    graph.append(nodes[id]);
+  }
+  const ns = "http://www.w3.org/2000/svg";
+  const canvas = document.createElementNS(ns, "svg");
+  canvas.classList.add("route-edges");
+  canvas.setAttribute("aria-hidden", "true");
+  graph.prepend(canvas);
+  const edges = new Map();
+  for (const name of ["client", ...CLIENTS, ...providerIds]) {
+    const base = document.createElementNS(ns, "path");
+    const flow = document.createElementNS(ns, "path");
+    base.classList.add("route-edge");
+    flow.classList.add("route-flow");
+    canvas.append(base, flow);
+    edges.set(name, { base, flow });
+  }
+  function draw() {
+    const router = [nodes.router.offsetLeft, nodes.router.offsetTop];
+    const clients = [...CLIENTS, "client"].filter((id) => !nodes[id].hidden);
+    for (const [name, { base, flow }] of edges) {
+      const inbound = name === "client" || CLIENTS.includes(name);
+      const position = [nodes[name].offsetLeft, nodes[name].offsetTop];
+      const [[x, y], [ex, ey]] = inbound ? [position, router] : [router, position];
+      const dx = ex - x;
+      const dy = ey - y;
+      const bend = inbound && clients.length === 1 ? 28 : Math.sign(dx || 1) * 22;
+      const d = nodes[name].hidden ? "" : `M ${x} ${y} C ${x + dx * 0.46 + bend} ${y + dy * 0.13} ${ex - dx * 0.21 + bend} ${ey - dy * 0.22} ${ex} ${ey}`;
+      base.setAttribute("d", d);
+      flow.setAttribute("d", d);
+    }
+  }
+  new ResizeObserver(draw).observe(graph);
+
+  // One entry per request.
+  const live = new Map();
+  function render() {
+    const state = routeState(live.values());
+    const busy = [...live.values()].some((request) => !request.done);
+    const layout = clientLayout(state);
+    for (const id of CLIENTS) nodes[id].hidden = !state[id];
+    for (const { id, x, y } of layout) Object.assign(nodes[id].style, { left: `${x}%`, top: `${y}%` });
+    nodes.client.hidden = layout.length > 0;
+    draw();
+    for (const [name, { base, flow }] of edges) {
+      const { status = "", moving = false, reverse = false } = state[name] || {};
+      base.setAttribute("class", "route-edge " + status);
+      flow.setAttribute("class", "route-flow " + status + (moving ? " moving" : "") + (reverse ? " reverse" : ""));
+      nodes[name].classList.toggle("routing-active", moving);
+    }
+    nodes.router.classList.toggle("routing-active", busy);
+  }
+
+  const output = document.getElementById("route-state");
+  const detail = document.getElementById("route-detail");
+  const activity = document.getElementById("activity");
+  const label = (node, text, className = "") => {
+    const small = node.querySelector("small");
+    small.textContent = text;
+    small.className = className;
+  };
+  const say = (title, text, className = "") => {
+    output.textContent = title;
+    output.className = className;
+    detail.textContent = text;
+  };
+
+  function log(icon, color, title, summary, ts) {
+    document.getElementById("activity-empty")?.remove();
+    activity.prepend(el("li", {},
+      el("span", { className: color, textContent: icon }),
+      el("div", {}, el("b", { textContent: title }), el("small", { textContent: summary })),
+      el("time", { textContent: new Date(ts).toLocaleTimeString("en-GB") })));
+    while (activity.children.length > 5) activity.lastElementChild.remove();
+  }
+
+  function handle(event) {
+    let request = live.get(event.id);
+    if (!request) live.set(event.id, (request = { client: clientKey(event.client), providers: new Map(), path: [], done: false }));
+    clearTimeout(request.timer);
+    const name = names[event.provider] || "router-mini";
+    if (event.type === "start") {
+      say("Request received", `${event.client} → router-mini`);
+    } else if (event.type === "provider") {
+      request.providers.set(event.provider, { status: "active", moving: true });
+      label(nodes[event.provider], "Sending request");
+      say(request.path.length ? "Fallback in progress" : "Sending request", [...request.path, `router-mini → ${name}`].join(" → "));
+    } else if (event.type === "fallback") {
+      const limited = event.status === 429;
+      request.providers.set(event.provider, { status: limited ? "limited" : "failed" });
+      request.path.push(`${name} ${event.status}`);
+      label(nodes[event.provider], `${event.status} ${limited ? "Limit" : "Error"}`, "warning");
+      say("Fallback in progress", request.path.join(" → "), "warning");
+      log("↳", "warning", "Fallback", `${name} · ${event.status}`, event.ts);
+    } else {
+      const ok = event.type === "success";
+      request.done = true;
+      request.failed = !ok;
+      if (event.provider) {
+        request.providers.set(event.provider, { status: ok ? "active" : "failed", moving: ok, reverse: true });
+        label(nodes[event.provider], ok ? "200 OK" : `${event.status} Error`, ok ? "good" : "error");
+      }
+      const title = ok ? (request.path.length ? "Fallback success" : "Success") : "Request failed";
+      const last = event.provider ? [`${name} ${event.status}`] : [];
+      say(title, [...request.path, ...last].join(" → "), ok ? "good" : "error");
+      log(ok ? "✓" : "×", ok ? "good" : "error", title, `${name} · ${event.status} · ${event.client}`, event.ts);
+      request.timer = setTimeout(() => {
+        live.delete(event.id);
+        for (const id of providerIds) {
+          if (![...live.values()].some((other) => other.providers.has(id))) label(nodes[id], idle[id]);
+        }
+        render();
+      }, 5000);
+    }
+    render();
+  }
+
+  const status = document.getElementById("live");
+  const dot = status.previousElementSibling;
+  const source = new EventSource("/dashboard/events");
+  source.onopen = () => { status.textContent = "Live"; dot.className = "dot good"; };
+  source.onerror = () => {
+    status.textContent = "Reconnecting";
+    dot.className = "dot warning";
+    for (const request of live.values()) clearTimeout(request.timer);
+    live.clear();
+    for (const id of providerIds) label(nodes[id], idle[id]);
+    render();
+  };
+  source.onmessage = (message) => handle(JSON.parse(message.data));
+}

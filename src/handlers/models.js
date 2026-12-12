@@ -7,7 +7,6 @@ const OUTPUT_ALIAS = {
   "opencode-go": "ocg",
   deepseek: "ds",
   openrouter: "openrouter",
-  jev: "oc",
 };
 
 export function handleModels({ db }, req, res) {
@@ -21,10 +20,10 @@ export function handleModels({ db }, req, res) {
   }
 
   for (const provider of Object.keys(MODEL_CATALOG)) {
-    const configured = provider === "jev" || getProvider(db, provider).length > 0;
+    const configured = getProvider(db, provider).length > 0;
     if (!configured) continue;
     const alias = OUTPUT_ALIAS[provider] || provider;
-    for (const kind of ["llm", "embedding", "systemone"]) {
+    for (const kind of ["llm", "embedding"]) {
       for (const model of providerModels(provider, kind)) {
         const id = `${alias}/${model.id}`;
         if (seen.has(id)) continue;

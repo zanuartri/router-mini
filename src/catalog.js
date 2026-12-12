@@ -31,14 +31,6 @@ export const PROVIDERS = {
     format: "openai",
     quota: true,
   },
-  jev: {
-    id: "jev",
-    name: "Free Jev (OpenCode Zen)",
-    aliases: ["oc", "jev"],
-    authType: "none",
-    format: "systemone",
-    quota: false,
-  },
 };
 
 export const ALIAS_TO_PROVIDER = Object.fromEntries(
@@ -140,7 +132,6 @@ export const MODEL_CATALOG = {
     ["anthropic/claude-sonnet-4", "Claude Sonnet 4", 200000, 64000],
     ["google/gemini-2.5-flash", "Gemini 2.5 Flash", 1048576, 65536],
   ],
-  jev: [["jev-1.13-free", "Jev 1.13 Free", null, null, "systemone"]],
 };
 
 export function providerModels(provider, kind = "llm") {

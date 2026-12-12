@@ -50,7 +50,6 @@ node src/cli.js providers remove deepseek
 ```
 
 Accepted provider ids: `commandcode`, `opencode-go`, `deepseek`, `openrouter`.
-Free Jev (`oc/...`) needs no key.
 
 Model ids keep the 9router aliases:
 
@@ -60,7 +59,6 @@ Model ids keep the 9router aliases:
 | `ocg/` | OpenCode Go |
 | `ds/` | DeepSeek |
 | `or/` or `openrouter/` | OpenRouter |
-| `oc/` | Free Jev |
 
 Example: `cmc/deepseek/deepseek-v4-flash`, `ocg/glm-5.3`, `ds/deepseek-chat`.
 
@@ -206,7 +204,6 @@ body (Command Code translation and pass-through providers both keep it).
 | `POST /v1/chat/completions` | OpenAI chat, streaming and non-streaming, tools |
 | `GET /v1/models` | Configured providers, models and combos |
 | `POST /v1/embeddings` | OpenRouter embeddings |
-| `POST /v1/systemone` | Free Jev passthrough |
 | `GET /dashboard` | Dashboard (password session) |
 
 Command Code is translated to its `/alpha/generate` NDJSON protocol; OpenCode Go,
@@ -240,7 +237,7 @@ npm test
 ```
 
 Tests use local fake upstream servers; they cover translation, streaming, tools, combos
-and fallback, embeddings, System One, auth, dashboard origin checks, playground streaming
+and fallback, embeddings, auth, dashboard origin checks, playground streaming
 and quota caching.
 
 ## License

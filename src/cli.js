@@ -80,7 +80,7 @@ function importNineRouter() {
     }
     const filtered = (Array.isArray(models) ? models : []).filter((model) => {
       const parsed = parseModelRef(model);
-      return parsed && parsed.provider !== "jev" ? IN_SCOPE.has(parsed.provider) : parsed?.provider === "jev" && parsed.model === "jev-1.13-free";
+      return parsed !== null && IN_SCOPE.has(parsed.provider);
     });
     if (!filtered.length) continue;
     if (!force && listCombos(dataDb).some((combo) => combo.name === row.name)) continue;

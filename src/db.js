@@ -48,11 +48,33 @@ CREATE TABLE IF NOT EXISTS meta (
 );
 `;
 
+// Jev (OpenCode Zen) was removed with its System One route; old databases keep opening cleanly.
+const JEV_REF = /^(?:oc|jev|opencode)\//;
+function pruneRemovedProviders(db) {
+  db.prepare("DELETE FROM providers WHERE provider = 'jev'").run();
+  const update = db.prepare("UPDATE combos SET models = ?, updated_at = ? WHERE name = ?");
+  const remove = db.prepare("DELETE FROM combos WHERE name = ?");
+  for (const combo of db.prepare("SELECT name, models FROM combos").all()) {
+    let models;
+    try {
+      models = JSON.parse(combo.models);
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(models)) continue;
+    const kept = models.filter((model) => typeof model !== "string" || (model !== "jev-1.13-free" && !JEV_REF.test(model)));
+    if (kept.length === models.length) continue;
+    if (kept.length) update.run(JSON.stringify(kept), new Date().toISOString(), combo.name);
+    else remove.run(combo.name);
+  }
+}
+
 export function openDb(dbPath) {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(dbPath);
   db.exec("PRAGMA journal_mode=WAL;");
   db.exec(SCHEMA);
+  pruneRemovedProviders(db);
   return db;
 }
 

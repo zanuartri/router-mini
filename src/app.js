@@ -6,8 +6,7 @@ import { isLoopbackHost, securityHeaders, sameOrigin } from "./net.js";
 import { handleChat, sendJson } from "./handlers/chat.js";
 import { handleModels } from "./handlers/models.js";
 import { handleEmbeddings } from "./handlers/embeddings.js";
-import { handleSystemone } from "./handlers/systemone.js";
-import { handleDashboard } from "./dashboard.js";
+import { handleDashboard, handleFavicon } from "./dashboard.js";
 import { errorPayload } from "./errors.js";
 import { createEvents } from "./events.js";
 
@@ -70,9 +69,8 @@ export function createRouter(ctx) {
         if (!isValidApiKey(ctx.db, extractApiKey(req))) return unauthorized(res);
         return await handleEmbeddings(ctx, req, res, rawBody);
       }
-      if (pathname === "/v1/systemone" && method === "POST") {
-        if (!isValidApiKey(ctx.db, extractApiKey(req))) return unauthorized(res);
-        return await handleSystemone(ctx, req, res, rawBody);
+      if ((pathname === "/favicon.svg" || pathname === "/favicon.ico") && method === "GET") {
+        return handleFavicon(res, pathname);
       }
       if (pathname === "/" && method === "GET") {
         res.writeHead(303, { Location: "/dashboard" });

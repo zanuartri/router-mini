@@ -21,18 +21,30 @@ const ASSETS = {
   "/dashboard/app.js": ["text/javascript; charset=utf-8", new URL("./ui/app.js", import.meta.url)],
 };
 
-const providerName = (id) => (id === "jev" ? "Jev Free" : PROVIDERS[id]?.name || id || "—");
+const LOGO_BODY = `<rect class="logo-tile" x="0" y="0" width="32" height="32" rx="8"/><path class="logo-route" d="M7 25V19a4 4 0 0 1 4-4h10a4 4 0 0 0 4-4V7"/><circle class="logo-accent" cx="7" cy="25" r="3.4"/><circle class="logo-node" cx="16" cy="15" r="2.2"/><circle class="logo-node" cx="25" cy="7" r="3.4"/>`;
+const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32"><style>.logo-tile{fill:#191919}.logo-route{fill:none;stroke:#f2f2f2;stroke-width:2.5;stroke-linecap:round}.logo-node{fill:#f2f2f2}.logo-accent{fill:#f0a550}@media (prefers-color-scheme:dark){.logo-tile{fill:#f2f2f2}.logo-route{stroke:#191919}.logo-node{fill:#191919}.logo-accent{fill:#c9761f}}</style>${LOGO_BODY}</svg>`;
+
+export function handleFavicon(res, pathname) {
+  if (pathname === "/favicon.ico") {
+    res.writeHead(301, { Location: "/favicon.svg", "Cache-Control": "no-cache" });
+    return res.end();
+  }
+  res.writeHead(200, { "Content-Type": "image/svg+xml", "Cache-Control": "no-cache" });
+  res.end(FAVICON_SVG);
+}
+
+const providerName = (id) => PROVIDERS[id]?.name || id || "—";
 const clock = (ts) => new Date(ts).toLocaleTimeString("en-GB");
 const day = (ts) => new Date(ts).toLocaleDateString("en-US", { dateStyle: "medium" });
 
 const ICONS = {
-  rail: "M3 5h18v14H3z M9 5v14 M16 9l-3 3 3 3",
+  rail: "M3 3h18v18H3z M9 3v18 M16 9l-3 3 3 3",
   dashboard: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   play: "M8 5l11 7-11 7z",
   provider: "M4 4h16v6H4z M4 14h16v6H4z M7 7h1 M7 17h1",
   usage: "M4 4v16h16 M8 15v-3 M13 15V8 M18 15V5",
   combo: "M3 7h17m-4-4 4 4-4 4 M21 17H4m4-4-4 4 4 4",
-  "api-key": "M9 14a5 5 0 1 1 4-6l8 0v4h-3v3h-4l-2-2",
+  "api-key": "M7.5 21a5.5 5.5 0 1 1 0-11 5.5 5.5 0 0 1 0 11Z M21 2l-9.6 9.6 M15.5 7.5l3 3L22 7l-3-3",
   theme: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 0v18",
   exit: "M11 4H4v16h7 M9 12h12m-5-5 5 5-5 5",
 };
@@ -49,14 +61,14 @@ const NAV = [
   ["/dashboard/keys", "api-key", "API key"],
 ];
 
-const BRAND = `<span class="brand"><span class="mark" aria-hidden="true">↳</span>router-mini</span>`;
+const BRAND = '<span class="brand"><svg class="mark" viewBox="0 0 32 32" width="24" height="24" aria-hidden="true" focusable="false">' + LOGO_BODY + '</svg><span class="brand-name">router-mini</span></span>';
 
-function chrome(current, host) {
+function chrome(current) {
   const links = NAV.map(
     ([href, name, label]) =>
       `<a href="${href}" aria-label="${label}" title="${label}"${href === current ? ' aria-current="page"' : ""}>${icon(name)}<span class="nav-label">${label}</span></a>`,
   ).join("");
-  return `<header id="chrome"><div class="bar"><div class="sidebar-top">${BRAND}<button id="sidebar-toggle" type="button" aria-controls="dashboard-nav" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar">${icon("rail")}</button></div><nav id="dashboard-nav" aria-label="Dashboard">${links}</nav><div class="theme-control"><button type="button" class="theme-launch" aria-haspopup="dialog" aria-label="Theme" title="Theme">${icon("theme")}<span class="nav-label">Theme</span></button><form method="post" action="/dashboard/logout"><button class="exit" aria-label="Sign out" title="Sign out">${icon("exit")}<span class="nav-label">Sign out</span></button></form><span class="host">${esc(host)}</span></div></div></header>`;
+  return `<header id="chrome"><div class="bar"><div class="sidebar-top">${BRAND}<button id="sidebar-toggle" type="button" aria-controls="dashboard-nav" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar">${icon("rail")}</button></div><nav id="dashboard-nav" aria-label="Dashboard">${links}</nav><div class="theme-control"><button type="button" class="theme-launch" aria-haspopup="dialog" aria-label="Theme" title="Theme">${icon("theme")}<span class="nav-label">Theme</span></button><form method="post" action="/dashboard/logout"><button class="exit" aria-label="Sign out" title="Sign out">${icon("exit")}<span class="nav-label">Sign out</span></button></form></div></div></header>`;
 }
 
 const THEME_OPTIONS = [
@@ -69,9 +81,9 @@ const THEME_OPTIONS = [
 
 const DIALOGS = `<dialog id="themes" aria-labelledby="theme-title"><form method="dialog"><h2 id="theme-title">Appearance</h2><div class="theme-options" role="group" aria-label="Theme options">${THEME_OPTIONS}</div><div class="actions"><button class="primary">Done</button></div></form></dialog><dialog id="confirm-dialog" aria-labelledby="confirm-title"><form method="dialog"><h2 id="confirm-title"></h2><p>Clients using this configuration will lose access.</p><div class="actions"><button value="cancel">Cancel</button><button class="primary" value="ok">Confirm</button></div></form></dialog>`;
 
-function page(title, body, { current, host, flash } = {}) {
+function page(title, body, { current, flash } = {}) {
   const signedIn = Boolean(current);
-  return `<!doctype html><html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · router-mini</title><link rel="stylesheet" href="/dashboard/app.css"><script src="/dashboard/app.js"></script></head><body>${signedIn ? chrome(current, host) : ""}<main${signedIn ? "" : ' class="signed-out"'}>${body}<output id="result" aria-live="polite"${flash && !flash.ok ? ' class="error"' : ""}>${esc(flash?.message || "")}</output></main>${DIALOGS}</body></html>`;
+  return `<!doctype html><html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · router-mini</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/dashboard/app.css"><script src="/dashboard/app.js"></script></head><body>${signedIn ? chrome(current) : ""}<main${signedIn ? "" : ' class="signed-out"'}>${body}<output id="result" aria-live="polite"${flash && !flash.ok ? ' class="error"' : ""}>${esc(flash?.message || "")}</output></main>${DIALOGS}</body></html>`;
 }
 
 const top = (title, subtitle, aside = "") => `<div class="top"><div><h1>${title}</h1><p>${subtitle}</p></div>${aside}</div>`;
@@ -114,7 +126,7 @@ function sendHtml(res, status, html) {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-store",
     "Content-Security-Policy":
-      "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+      "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
   });
   res.end(html);
 }
@@ -276,7 +288,6 @@ export async function handleDashboard({ db, config, events }, req, res, url, met
 }
 
 function providerState(rows, id) {
-  if (id === "jev") return "Connected";
   const matching = rows.filter((row) => row.provider === id);
   if (!matching.length) return "Key required";
   return matching.some((row) => row.active) ? "Connected" : "Disabled";
@@ -287,7 +298,6 @@ const MAP_POSITIONS = {
   "opencode-go": [80, 69],
   deepseek: [50, 87],
   openrouter: [20, 69],
-  jev: [22, 24],
 };
 
 const mapNode = (id, name, sub, [x, y], extra = "") =>
@@ -310,7 +320,7 @@ function dashboardPage(db, res, host) {
   const body = `${top("Dashboard", "Routing overview", `<span class="pill mono"><i class="dot warning"></i><span id="live">Connecting</span></span>`)}
   <div class="dashboard-grid">
   <div class="mapbox"><div class="map-head"><h2>Route map</h2></div>
-  <div class="graph" id="graph" role="group" aria-label="Live routes through router-mini to five providers">
+  <div class="graph" id="graph" role="group" aria-label="Live routes through router-mini to four providers">
   ${mapNode("client", "client", "Client", [50, 12])}${mapNode("router", "router-mini", "/v1", [50, 49], " router")}${providers}
   </div>
   <div class="map-foot"><div><output id="route-state" aria-live="polite">Waiting for requests</output><p id="route-detail"></p></div></div></div>
@@ -363,7 +373,6 @@ const PLAYGROUND_EFFORT = [
 function playgroundModelOptions(db) {
   const combos = listCombos(db).map((combo) => combo.name);
   const models = Object.entries(PROVIDERS)
-    .filter(([id]) => id !== "jev")
     .flatMap(([id, provider]) => {
       const alias = provider.aliases.at(-1) || id;
       return (MODEL_CATALOG[id] || [])

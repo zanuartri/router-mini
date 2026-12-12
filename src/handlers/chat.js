@@ -96,9 +96,6 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
   } else {
     const parsed = parseModelRef(requested);
     if (!parsed) return sendJson(res, 400, errorPayload(400, `Unknown model or combo: ${requested}`));
-    if (parsed.provider === "jev") {
-      return sendJson(res, 400, errorPayload(400, "Jev is a System One model; use POST /v1/systemone"));
-    }
     attempts = [requested];
   }
 
@@ -119,7 +116,7 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
   for (let i = 0; i < attempts.length; i++) {
     const ref = attempts[i];
     const parsed = parseModelRef(ref);
-    if (!parsed || parsed.provider === "jev") {
+    if (!parsed) {
       lastError = new UpstreamError(400, `Invalid combo model: ${ref}`, "combo", false);
       continue;
     }

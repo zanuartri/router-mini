@@ -20,7 +20,7 @@ function resetTime(value) {
 
 export async function getQuota(db, config, provider) {
   const row = getProvider(db, provider)[0];
-  if (!row && provider !== "jev") {
+  if (!row) {
     return { provider, ok: false, message: "No credentials configured." };
   }
   try {
@@ -28,9 +28,6 @@ export async function getQuota(db, config, provider) {
     if (provider === "opencode-go") return await openCodeGoQuota(config, row);
     if (provider === "deepseek") return await deepseekQuota(config, row);
     if (provider === "openrouter") return await openRouterQuota(config, row);
-    if (provider === "jev") {
-      return { provider, ok: true, plan: "Jev free", quotas: [], message: "Free Jev has no balance endpoint." };
-    }
     return { provider, ok: false, message: "Unknown provider." };
   } catch (error) {
     return { provider, ok: false, message: error.message };
@@ -162,6 +159,6 @@ async function openRouterQuota(config, row) {
 }
 
 export async function allQuotas(db, config) {
-  const providers = ["commandcode", "opencode-go", "deepseek", "openrouter", "jev"];
+  const providers = ["commandcode", "opencode-go", "deepseek", "openrouter"];
   return Promise.all(providers.map((provider) => getQuota(db, config, provider)));
 }

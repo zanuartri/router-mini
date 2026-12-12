@@ -9,7 +9,7 @@ import { after, before, test } from "node:test";
 import { createConfig } from "../src/config.js";
 import { startRouter } from "../src/app.js";
 import { createApiKey, hashKey } from "../src/auth.js";
-import { setCombo, upsertProvider } from "../src/db.js";
+import { openDb, setCombo, upsertProvider } from "../src/db.js";
 import { clientLabel } from "../src/events.js";
 
 const requests = [];
@@ -102,9 +102,6 @@ before(async () => {
     if (req.url === "/or/embeddings") {
       return json(res, 200, { object: "list", data: [{ object: "embedding", index: 0, embedding: [0.1, 0.2] }], usage: { prompt_tokens: 4 } });
     }
-    if (req.url === "/jev/systemone") {
-      return json(res, 200, { model: "jev-1.13-free", answers: { match: { noul: 0.9 } }, usage: { input_tokens: 3, output_tokens: 1 } });
-    }
     return json(res, 404, { error: { message: "unknown fake route" } });
   });
   await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
@@ -116,7 +113,6 @@ before(async () => {
     ROUTER_MINI_OPENCODE_GO_ROOT: `${fake}/go`,
     ROUTER_MINI_DEEPSEEK_BASE_URL: `${fake}/ds`,
     ROUTER_MINI_OPENROUTER_BASE_URL: `${fake}/or`,
-    ROUTER_MINI_JEV_BASE_URL: `${fake}/jev`,
   });
   router = await startRouter({ config, port: 0 });
   apiKey = createApiKey(router.db, "test");
@@ -238,7 +234,6 @@ test("models lists provider models and combos", async () => {
   assert.ok(ids.includes("ds/deepseek-v4.1-flash"));
   assert.ok(ids.includes("openrouter/openai/text-embedding-3-small"));
   assert.ok(ids.includes("openrouter/baai/bge-m3"));
-  assert.ok(ids.includes("oc/jev-1.13-free"));
   assert.ok(ids.includes("fallback-test"));
 });
 
@@ -411,30 +406,41 @@ test("provider API keys can be added from a file and via dashboard, replaced and
   const upstreamCall = requests.filter((r) => r.url === "/ds/chat/completions").at(-1);
   assert.equal(upstreamCall.headers.authorization, "Bearer ds-key-dashboard");
 
-  const badProvider = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", cliPath, "providers", "add", "jev", "--key-file", keyFile], {
+  const badProvider = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", cliPath, "providers", "add", "notaprovider", "--key-file", keyFile], {
     env,
     encoding: "utf8",
   });
   assert.notEqual(badProvider.status, 0);
 });
 
-test("System One free Jev passthrough", async () => {
-  const result = await call("/v1/systemone", {
-    method: "POST",
-    body: { model: "oc/jev-1.13-free", state: "Example", questions: { match: { type: "noul", instructions: "?" } } },
-  });
-  assert.equal(result.response.status, 200);
-  assert.equal(result.json.answers.match.noul, 0.9);
-  const upstreamCall = requests.find((r) => r.url === "/jev/systemone");
-  assert.equal(upstreamCall.body.model, "jev-1.13-free");
-  assert.equal(upstreamCall.headers["x-opencode-client"], "desktop");
-  assert.equal((await call("/v1/systemone", { method: "POST", body: { model: "oc/jevv", state: "x", questions: {} } })).response.status, 400);
-});
-
 test("usage log records attempts", async () => {
   const rows = router.db.prepare("SELECT provider, status FROM usage_log ORDER BY id").all();
   assert.ok(rows.some((row) => row.provider === "commandcode" && row.status === "ok"));
   assert.ok(rows.some((row) => row.provider === "opencode-go" && row.status === "error"));
+});
+
+test("databases with removed Jev data still open and drop the leftovers", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "router-mini-legacy-"));
+  const dbPath = path.join(dir, "legacy.sqlite");
+  const legacy = openDb(dbPath);
+  legacy
+    .prepare("INSERT INTO providers(id, provider, name, auth_type, data, created_at, updated_at) VALUES(?,?,?,?,?,?,?)")
+    .run("jev-row", "jev", "Jev", "none", "{}", "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z");
+  legacy
+    .prepare("INSERT INTO combos(id, name, models, created_at, updated_at) VALUES(?,?,?,?,?)")
+    .run("combo-1", "legacy", JSON.stringify(["oc/jev-1.13-free", "cmc/deepseek/deepseek-v4-flash"]), "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z");
+  legacy
+    .prepare("INSERT INTO combos(id, name, models, created_at, updated_at) VALUES(?,?,?,?,?)")
+    .run("combo-2", "jev-only", JSON.stringify(["jev/jev-1.13-free"]), "2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.000Z");
+  legacy.close();
+
+  const reopened = openDb(dbPath);
+  assert.equal(reopened.prepare("SELECT COUNT(*) AS n FROM providers WHERE provider = 'jev'").get().n, 0);
+  const models = JSON.parse(reopened.prepare("SELECT models FROM combos WHERE name = 'legacy'").get().models);
+  assert.deepEqual(models, ["cmc/deepseek/deepseek-v4-flash"]);
+  assert.equal(reopened.prepare("SELECT COUNT(*) AS n FROM combos WHERE name = 'jev-only'").get().n, 0);
+  reopened.close();
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test("event stream needs a session and reports fallback without any content", async () => {
@@ -496,6 +502,27 @@ test("dashboard pages and assets render without secrets", async () => {
     assert.equal((await call(pathname, { key: null })).response.status, 200, pathname);
   }
   assert.equal((await call("/dashboard/quotas", { key: null })).response.status, 401);
+});
+
+test("favicon loads without a session for signed-out pages", async () => {
+  const icon = await call("/favicon.svg", { key: null });
+  assert.equal(icon.response.status, 200);
+  assert.match(icon.response.headers.get("content-type"), /^image\/svg\+xml/);
+  assert.match(icon.text, /prefers-color-scheme/);
+  assert.match(icon.text, /class="logo-route" d="M7 25V19a4 4 0 0 1 4-4h10/);
+  assert.match(icon.text, /class="logo-accent"/);
+
+  const legacy = await call("/favicon.ico", { key: null, redirect: "manual" });
+  assert.equal(legacy.response.status, 301);
+  assert.equal(legacy.response.headers.get("location"), "/favicon.svg");
+
+  const cookie = await dashboardCookie();
+  const dashboard = await call("/dashboard", { key: null, headers: { Cookie: cookie } });
+  assert.match(dashboard.text, /class="logo-route" d="M7 25V19a4 4 0 0 1 4-4h10/);
+  assert.match(dashboard.text, /class="logo-accent"/);
+  const login = await call("/dashboard/login", { key: null });
+  assert.equal(login.response.status, 200);
+  assert.match(login.text, /<link rel="icon" type="image\/svg\+xml" href="\/favicon\.svg">/);
 });
 
 test("route map gives each active client its own node and edge state", () => {
@@ -593,7 +620,7 @@ test("quota checks can be disabled, cached and given a fetch period", async () =
   assert.equal(first.json.enabled, true);
   assert.equal(first.json.intervalSeconds, 300);
   assert.equal(first.json.cached, false);
-  assert.equal(first.json.quotas.length, 5);
+  assert.equal(first.json.quotas.length, 4);
   const afterFirst = providerCalls();
   assert.ok(afterFirst > before);
 

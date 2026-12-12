@@ -540,13 +540,24 @@ test("favicon loads without a session for signed-out pages", async () => {
   assert.match(login.text, /<link rel="icon" type="image\/svg\+xml" href="\/favicon\.svg">/);
 });
 
-test("route map lists every client label and keeps unknown clients on one node", async () => {
+test("client lane hides the unknown-client node until an unknown client sends traffic", async () => {
   const cookie = await dashboardCookie();
-  const dashboard = await call("/dashboard", { key: null, headers: { Cookie: cookie } });
-  const lane = dashboard.text.match(/<div class="lane client-lane">(.*?)<\/div><\/div>/s);
-  assert.ok(lane, "client lane");
-  assert.deepEqual([...lane[1].matchAll(/data-node="([^"]+)"/g)].map((match) => match[1]), ["pi", "omp", "opencode", "other"]);
-  assert.match(lane[1], /data-node="other"><b>client<\/b>/);
+  const laneOf = async () =>
+    (await call("/dashboard", { key: null, headers: { Cookie: cookie } })).text.match(/<div class="lane client-lane">(.*?)<\/div><\/div>/s)[1];
+
+  router.ctx.events.clients.clear(); // no client has sent anything yet
+  const idle = await laneOf();
+  assert.deepEqual([...idle.matchAll(/data-node="([^"]+)"/g)].map((match) => match[1]), ["pi", "omp", "opencode"]);
+  assert.doesNotMatch(idle, /data-node="other"/);
+
+  await call("/v1/chat/completions", {
+    method: "POST",
+    headers: { "User-Agent": "curl/8.5.0" },
+    body: { model: "quota-test", messages: [{ role: "user", content: "hi" }] },
+  });
+  const busy = await laneOf();
+  assert.deepEqual([...busy.matchAll(/data-node="([^"]+)"/g)].map((match) => match[1]), ["pi", "omp", "opencode", "other"]);
+  assert.match(busy, /data-node="other"><b>client<\/b>/);
 
   const sandbox = {
     document: { documentElement: { dataset: {} }, querySelectorAll: () => [], addEventListener() {} },

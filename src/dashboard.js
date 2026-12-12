@@ -7,6 +7,7 @@ import { API_KEY_PROVIDERS, removeProviderApiKey, setProviderApiKey } from "./pr
 import { errorPayload } from "./errors.js";
 import { sameOrigin } from "./net.js";
 import { handleChat } from "./handlers/chat.js";
+import { clientSeenRecently } from "./events.js";
 
 const esc = (value) =>
   String(value ?? "")
@@ -255,7 +256,7 @@ export async function handleDashboard({ db, config, events }, req, res, url, met
     return redirect(res, "/dashboard/login");
   }
 
-  if (pathname === "/dashboard") return dashboardPage(db, res, host);
+  if (pathname === "/dashboard") return dashboardPage(db, events, res, host);
   if (pathname === "/dashboard/playground" && method === "GET") return playgroundPage(db, res, host);
   if (pathname === "/dashboard/playground/chat" && method === "POST") return playgroundChat({ db, config, events }, req, res, rawBody);
   if (pathname === "/dashboard/providers") return providersPage(db, config, res, url, host);
@@ -316,9 +317,13 @@ function hourlyAttempts(db) {
   return buckets;
 }
 
-function dashboardPage(db, res, host) {
+function dashboardPage(db, events, res, host) {
   const rows = listProviders(db);
-  const clients = CLIENT_NODES.map((id) => journeyNode(id, id === "other" ? "client" : id, "Idle")).join("");
+  // The fallback node is only drawn once an unknown client has actually sent traffic.
+  const unknownClient = clientSeenRecently(events, "client");
+  const clients = CLIENT_NODES.filter((id) => id !== "other" || unknownClient)
+    .map((id) => journeyNode(id, id === "other" ? "client" : id, "Idle"))
+    .join("");
   const providers = Object.keys(PROVIDERS)
     .map((id) => journeyNode(id, esc(providerName(id)), providerState(rows, id)))
     .join("");

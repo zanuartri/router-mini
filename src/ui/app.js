@@ -379,15 +379,17 @@ function routeMap() {
   canvas.classList.add("route-edges");
   canvas.setAttribute("aria-hidden", "true");
   graph.prepend(canvas);
+  const lane = graph.querySelector(".client-lane > div");
   const edges = new Map();
-  for (const name of [...CLIENTS, ...providerIds]) {
+  const addEdge = (name) => {
     const base = document.createElementNS(ns, "path");
     const flow = document.createElementNS(ns, "path");
     base.classList.add("route-edge");
     flow.classList.add("route-flow");
     canvas.append(base, flow);
     edges.set(name, { base, flow });
-  }
+  };
+  for (const name of [...CLIENTS.filter((id) => nodes[id]), ...providerIds]) addEdge(name);
   // Clients leave from their right edge into the router's left edge; the router leaves from its right edge to each provider's left edge.
   function draw() {
     const box = graph.getBoundingClientRect();
@@ -408,6 +410,33 @@ function routeMap() {
   const resizer = new ResizeObserver(draw);
   resizer.observe(graph);
   for (const node of Object.values(nodes)) resizer.observe(node);
+
+  // Unknown clients get their fallback node only while they send traffic.
+  const addFallback = () => {
+    if (nodes.other) return;
+    const node = el("div", { className: "journey-node" }, el("b", { textContent: "client" }), el("small", { textContent: "Idle" }));
+    node.dataset.node = "other";
+    lane.append(node);
+    nodes.other = node;
+    names.other = "client";
+    idle.other = "Idle";
+    addEdge("other");
+    resizer.observe(nodes.other);
+    draw();
+  };
+  const dropFallback = () => {
+    if (!nodes.other || [...live.values()].some((request) => request.client === "other")) return;
+    const edge = edges.get("other");
+    edge.base.remove();
+    edge.flow.remove();
+    edges.delete("other");
+    resizer.unobserve(nodes.other);
+    nodes.other.remove();
+    delete nodes.other;
+    delete names.other;
+    delete idle.other;
+    draw();
+  };
 
   // One entry per request.
   const live = new Map();
@@ -455,6 +484,7 @@ function routeMap() {
     const from = names[request.client];
     document.getElementById("route-id").textContent = "#" + String(event.id).padStart(3, "0");
     if (event.type === "start") {
+      if (request.client === "other") addFallback();
       label(nodes[request.client], "Sending");
       say("Request received", `${from} → router-mini`);
     } else if (event.type === "provider") {
@@ -488,6 +518,7 @@ function routeMap() {
         for (const id of CLIENTS) {
           if (![...live.values()].some((other) => other.client === id)) label(nodes[id], idle[id]);
         }
+        dropFallback();
         render();
       }, 5000);
     }
@@ -507,7 +538,7 @@ function routeMap() {
     say("Reconnecting", "Stream disconnected — retrying", "warning");
     for (const request of live.values()) clearTimeout(request.timer);
     live.clear();
-    for (const id of [...CLIENTS, ...providerIds]) label(nodes[id], idle[id]);
+    for (const id of [...CLIENTS, ...providerIds].filter((id) => nodes[id])) label(nodes[id], idle[id]);
     document.getElementById("route-id").textContent = "";
     render();
   };

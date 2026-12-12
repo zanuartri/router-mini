@@ -7,7 +7,14 @@ export function createEvents() {
   const events = new EventEmitter();
   events.setMaxListeners(0);
   events.seq = 0;
+  events.clients = new Map(); // last time each client label was seen
   return events;
+}
+
+// The route map keeps clients that only show up while they are sending traffic.
+const CLIENT_WINDOW_MS = 5 * 60 * 1000;
+export function clientSeenRecently(events, label) {
+  return Date.now() - (events.clients.get(label) || 0) < CLIENT_WINDOW_MS;
 }
 
 export function clientLabel(userAgent) {
@@ -21,6 +28,7 @@ export function clientLabel(userAgent) {
 export function trackRequest(events, req) {
   const id = ++events.seq;
   const client = clientLabel(req.headers["user-agent"]);
+  events.clients.set(client, Date.now());
   return (type, provider = null, status = null, model = null) =>
     events.emit("route", { type, id, client, provider, status, model, ts: Date.now() });
 }

@@ -472,16 +472,16 @@ test("event stream needs a session and reports fallback without any content", as
   abort.abort();
   const events = text.split("\n\n").filter((line) => line.startsWith("data: ")).map((line) => JSON.parse(line.slice(6)));
   assert.deepEqual(
-    events.map((e) => [e.type, e.provider, e.status]),
+    events.map((e) => [e.type, e.provider, e.status, e.model]),
     [
-      ["start", null, null],
-      ["provider", "opencode-go", null],
-      ["fallback", "opencode-go", 429],
-      ["provider", "commandcode", null],
-      ["success", "commandcode", 200],
-      ["start", null, null],
-      ["provider", "opencode-go", null],
-      ["error", "opencode-go", 500],
+      ["start", null, null, null],
+      ["provider", "opencode-go", null, "quota"],
+      ["fallback", "opencode-go", 429, "quota"],
+      ["provider", "commandcode", null, "deepseek/deepseek-v4-flash"],
+      ["success", "commandcode", 200, "deepseek/deepseek-v4-flash"],
+      ["start", null, null, null],
+      ["provider", "opencode-go", null, "broken"],
+      ["error", "opencode-go", 500, "broken"],
     ],
   );
   assert.ok(events.every((e) => e.client === "opencode"));
@@ -489,6 +489,21 @@ test("event stream needs a session and reports fallback without any content", as
   assert.equal(clientLabel("OpenAI/JS 4.0"), "client");
   assert.equal(clientLabel("pi/0.70 (win32)"), "pi");
   assert.equal(clientLabel("omp/1.2"), "omp");
+});
+
+test("activity rows carry the routed model and no client label", async () => {
+  const cookie = await dashboardCookie();
+  const dashboard = await call("/dashboard", { key: null, headers: { Cookie: cookie } });
+  const list = dashboard.text.match(/<ol id="activity">(.*?)<\/ol>/s);
+  assert.ok(list, "activity list");
+  assert.match(list[1], /<b>Command Code <span class="mono">· 200<\/span><\/b><small>deepseek\/deepseek-v4-flash · Succeeded<\/small>/);
+  assert.match(list[1], /<b>OpenCode Go <span class="mono">· 429<\/span><\/b><small>quota · Failed attempt<\/small>/);
+  assert.doesNotMatch(list[1], /· (pi|omp|opencode|client)<\/small>/);
+
+  const sandbox = { document: { documentElement: { dataset: {} }, querySelectorAll: () => [], addEventListener() {} } };
+  vm.runInNewContext(fs.readFileSync(new URL("../src/ui/app.js", import.meta.url), "utf8"), sandbox);
+  assert.equal(sandbox.attemptText({ model: "deepseek/deepseek-v4-flash", type: "success" }), "deepseek/deepseek-v4-flash · Succeeded");
+  assert.equal(sandbox.attemptText({ model: "quota", type: "fallback" }), "quota · Failed attempt");
 });
 
 test("dashboard pages and assets render without secrets", async () => {

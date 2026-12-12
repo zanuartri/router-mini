@@ -23,7 +23,7 @@ export async function handleEmbeddings({ db, config, events }, req, res, rawBody
   const started = Date.now();
   const track = trackRequest(events, req);
   track("start");
-  track("provider", "openrouter");
+  track("provider", "openrouter", null, parsed.model);
   try {
     const row = await ensureCredential(db, "openrouter");
     const built = buildEmbeddingUpstream(parsed.model, body, row, config);
@@ -44,7 +44,7 @@ export async function handleEmbeddings({ db, config, events }, req, res, rawBody
         ms: Date.now() - started,
         error: error.message,
       });
-      track("error", "openrouter", response.status);
+      track("error", "openrouter", response.status, parsed.model);
       return sendJson(res, response.status, errorPayload(response.status, error.message));
     }
     const json = await response.json();
@@ -57,7 +57,7 @@ export async function handleEmbeddings({ db, config, events }, req, res, rawBody
       promptTokens: json?.usage?.prompt_tokens,
       ms: Date.now() - started,
     });
-    track("success", "openrouter", 200);
+    track("success", "openrouter", 200, parsed.model);
     return sendJson(res, 200, json);
   } catch (error) {
     recordUsage(db, {
@@ -69,7 +69,7 @@ export async function handleEmbeddings({ db, config, events }, req, res, rawBody
       ms: Date.now() - started,
       error: error.message,
     });
-    track("error", "openrouter", error.status || 502);
+    track("error", "openrouter", error.status || 502, parsed.model);
     return sendJson(res, error.status || 502, errorPayload(error.status || 502, error.message));
   }
 }

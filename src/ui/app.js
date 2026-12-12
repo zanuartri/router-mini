@@ -10,6 +10,11 @@ function applyTheme(value) {
   for (const button of document.querySelectorAll("[data-theme-choice]")) {
     button.setAttribute("aria-pressed", String(button.dataset.themeChoice === theme));
   }
+  // The sidebar Theme button is a plain light/dark switch; the sign-in page keeps the dialog.
+  for (const button of document.querySelectorAll(".theme-launch:not([aria-haspopup])")) {
+    button.setAttribute("aria-pressed", String(theme === "dark"));
+    button.title = theme === "dark" ? "Theme: Dark" : "Theme: Light";
+  }
 }
 applyTheme(store.get("router-mini-theme"));
 
@@ -26,7 +31,12 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("click", (event) => {
     const target = event.target.closest("button");
     if (!target) return;
-    if (target.matches(".theme-launch")) $("#themes").showModal();
+    if (target.matches(".theme-launch[aria-haspopup]")) $("#themes").showModal();
+    if (target.matches(".theme-launch:not([aria-haspopup])")) {
+      const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      applyTheme(next);
+      store.set("router-mini-theme", next);
+    }
     if (target.dataset.themeChoice) {
       applyTheme(target.dataset.themeChoice);
       store.set("router-mini-theme", target.dataset.themeChoice);
@@ -336,6 +346,12 @@ function playground() {
 const CLIENTS = ["pi", "omp", "opencode", "other"];
 function clientKey(label) { return CLIENTS.includes(label) ? label : "other"; }
 
+// Activity rows mirror the server-rendered ones: provider · status, then model · outcome.
+function attemptText(event) {
+  const model = event.model ? `${event.model} · ` : "";
+  return model + (event.type === "success" ? "Succeeded" : "Failed attempt");
+}
+
 // Union of everything in flight (or just finished), per edge. Each client edge sees only its own requests.
 function routeState(requests) {
   const rank = { active: 1, limited: 2, failed: 3 };
@@ -421,12 +437,12 @@ function routeMap() {
     detail.textContent = text;
   };
 
-  function log(icon, color, title, summary, ts) {
+  function log(icon, color, name, status, summary, ts) {
     document.getElementById("activity-empty")?.remove();
     const time = new Date(ts);
     activity.prepend(el("li", {},
       el("span", { className: color, textContent: icon }),
-      el("div", {}, el("b", { textContent: title }), el("small", { textContent: summary })),
+      el("div", {}, el("b", { textContent: `${name} ` }, el("span", { className: "mono", textContent: `· ${status}` })), el("small", { textContent: summary })),
       el("time", { dateTime: time.toISOString(), textContent: time.toLocaleTimeString("en-GB", { timeZone: "UTC" }) })));
     while (activity.children.length > 7) activity.lastElementChild.remove();
   }
@@ -451,7 +467,7 @@ function routeMap() {
       request.path.push(`${name} ${event.status}`);
       label(nodes[event.provider], `${event.status} ${limited ? "Limit" : "Error"}`, "warning");
       say("Fallback in progress", request.path.join(" → "), "warning");
-      log("↳", "warning", "Fallback", `${name} · ${event.status}`, event.ts);
+      log("×", "error", name, event.status, attemptText(event), event.ts);
     } else {
       const ok = event.type === "success";
       request.done = true;
@@ -463,7 +479,7 @@ function routeMap() {
       const title = ok ? (request.path.length ? "Fallback success" : "Success") : "Request failed";
       const last = event.provider ? [`${name} ${event.status}`] : [];
       say(title, [...request.path, ...last].join(" → "), ok ? "good" : "error");
-      log(ok ? "✓" : "×", ok ? "good" : "error", title, `${name} · ${event.status} · ${event.client}`, event.ts);
+      log(ok ? "✓" : "×", ok ? "good" : "error", name, event.status, attemptText(event), event.ts);
       request.timer = setTimeout(() => {
         live.delete(event.id);
         for (const id of providerIds) {
@@ -478,20 +494,30 @@ function routeMap() {
     render();
   }
 
-  const status = document.getElementById("live");
-  const dot = status.previousElementSibling;
+  // The map foot carries the stream state, so no header bar is needed.
+  let reconnecting = false;
   const source = new EventSource("/dashboard/events");
-  source.onopen = () => { status.textContent = "Live"; dot.className = "dot good"; };
+  source.onopen = () => {
+    if (!reconnecting) return;
+    reconnecting = false;
+    say("Waiting for requests", "");
+  };
   source.onerror = () => {
-    status.textContent = "Reconnecting";
-    dot.className = "dot warning";
+    reconnecting = true;
+    say("Reconnecting", "Stream disconnected — retrying", "warning");
     for (const request of live.values()) clearTimeout(request.timer);
     live.clear();
     for (const id of [...CLIENTS, ...providerIds]) label(nodes[id], idle[id]);
     document.getElementById("route-id").textContent = "";
     render();
   };
-  source.onmessage = (message) => handle(JSON.parse(message.data));
+  source.onmessage = (message) => {
+    try {
+      handle(JSON.parse(message.data));
+    } catch {
+      // A malformed frame is dropped; the stream keeps going.
+    }
+  };
 }
 
 // Hourly provider attempts, drawn from server-rendered buckets (UTC); the select picks how many hours to show.
@@ -499,7 +525,12 @@ function traffic() {
   const root = document.getElementById("traffic-bars");
   const select = document.getElementById("chart-period");
   const summary = document.getElementById("traffic-summary");
-  const all = JSON.parse(root.dataset.buckets || "[]");
+  let all = [];
+  try {
+    all = JSON.parse(root.dataset.buckets || "[]");
+  } catch {
+    // Server-rendered buckets are the only source; a bad payload just draws nothing.
+  }
   const draw = () => {
     const buckets = all.slice(-Number(select.value));
     const total = buckets.reduce((n, b) => n + b.ok + b.failed, 0);

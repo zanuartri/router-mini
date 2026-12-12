@@ -121,7 +121,7 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
       continue;
     }
     const started = Date.now();
-    track("provider", parsed.provider);
+    track("provider", parsed.provider, null, parsed.model);
     try {
       const payload = normalizedBody(body, stream);
       const result =
@@ -144,7 +144,7 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
             usage,
             ms: Date.now() - started,
           });
-          track("success", parsed.provider, 200);
+          track("success", parsed.provider, 200, parsed.model);
           return sendJson(res, 200, completion);
         }
         sseHeaders(res);
@@ -168,7 +168,7 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
             usage,
             ms: Date.now() - started,
           });
-          track("success", parsed.provider, 200);
+          track("success", parsed.provider, 200, parsed.model);
         } catch (error) {
           logAttempt(db, {
             provider: parsed.provider,
@@ -179,7 +179,7 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
             ms: Date.now() - started,
             error: error.message,
           });
-          track("error", parsed.provider, error.status || 502);
+          track("error", parsed.provider, error.status || 502, parsed.model);
           writeSseError(res, error.status || 502, error.message);
         }
         return undefined;
@@ -201,7 +201,7 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
           usage: payloadJson?.usage,
           ms: Date.now() - started,
         });
-        track("success", parsed.provider, 200);
+        track("success", parsed.provider, 200, parsed.model);
         return sendJson(res, 200, payloadJson);
       }
 
@@ -225,7 +225,7 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
           usage,
           ms: Date.now() - started,
         });
-        track("success", parsed.provider, 200);
+        track("success", parsed.provider, 200, parsed.model);
       } catch (error) {
         logAttempt(db, {
           provider: parsed.provider,
@@ -236,7 +236,7 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
           ms: Date.now() - started,
           error: error.message,
         });
-        track("error", parsed.provider, 502);
+        track("error", parsed.provider, 502, parsed.model);
         writeSseError(res, 502, error.message);
       }
       return undefined;
@@ -253,16 +253,16 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
       });
       const canRetry = i < attempts.length - 1;
       if (!canRetry) {
-        track("error", parsed.provider, error.status || 502);
+        track("error", parsed.provider, error.status || 502, parsed.model);
         return sendJson(res, error.status || 502, errorPayload(error.status || 502, error.message, error.status === 401 ? "authentication_error" : undefined));
       }
       // A combo tries every seat, including on protocol/model errors (400/404) that
       // only that provider cannot serve.
       if (!combo && !(error.retryable ?? shouldFallback(error.status || 502))) {
-        track("error", parsed.provider, error.status || 502);
+        track("error", parsed.provider, error.status || 502, parsed.model);
         return sendJson(res, error.status || 502, errorPayload(error.status || 502, error.message, error.status === 401 ? "authentication_error" : undefined));
       }
-      track("fallback", parsed.provider, error.status || 502);
+      track("fallback", parsed.provider, error.status || 502, parsed.model);
     }
   }
 

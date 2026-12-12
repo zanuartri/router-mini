@@ -69,7 +69,7 @@ function chrome(current) {
     ([href, name, label]) =>
       `<a href="${href}" aria-label="${label}" title="${label}"${href === current ? ' aria-current="page"' : ""}>${icon(name)}<span class="nav-label">${label}</span></a>`,
   ).join("");
-  return `<header id="chrome"><div class="bar"><div class="sidebar-top">${BRAND}<button id="sidebar-toggle" type="button" aria-controls="dashboard-nav" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar">${icon("rail")}</button></div><nav id="dashboard-nav" aria-label="Dashboard">${links}</nav><div class="theme-control"><button type="button" class="theme-launch" aria-haspopup="dialog" aria-label="Theme" title="Theme">${icon("theme")}<span class="nav-label">Theme</span></button><form method="post" action="/dashboard/logout"><button class="exit" aria-label="Sign out" title="Sign out">${icon("exit")}<span class="nav-label">Sign out</span></button></form></div></div></header>`;
+  return `<header id="chrome"><div class="bar"><div class="sidebar-top">${BRAND}<button id="sidebar-toggle" type="button" aria-controls="dashboard-nav" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar">${icon("rail")}</button></div><nav id="dashboard-nav" aria-label="Dashboard">${links}</nav><div class="theme-control"><button type="button" class="theme-launch" aria-pressed="false" aria-label="Theme" title="Theme">${icon("theme")}<span class="nav-label">Theme</span></button><form method="post" action="/dashboard/logout"><button class="exit" aria-label="Sign out" title="Sign out">${icon("exit")}<span class="nav-label">Sign out</span></button></form></div></div></header>`;
 }
 
 const THEME_OPTIONS = [
@@ -329,8 +329,7 @@ function dashboardPage(db, res, host) {
     })
     .join("");
   const buckets = esc(JSON.stringify(hourlyAttempts(db)));
-  const body = `<header class="dashbar"><span class="stream"><i class="dot warning"></i><strong id="live" role="status">Connecting</strong></span><span class="dash-period mono">${new Date().toISOString().slice(0, 10)} · UTC</span></header>
-  <div class="dashboard-grid">
+  const body = `<div class="dashboard-grid">
   <section class="mapbox" aria-labelledby="route-title"><div class="map-head"><h2 id="route-title">Route map</h2><small>Client → Router → Provider</small></div>
   <div class="graph" id="graph" role="group" aria-label="Live routes from clients through router-mini to providers">
   <div class="lane client-lane"><small>Clients</small><div>${clients}</div></div>

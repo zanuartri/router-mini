@@ -1,7 +1,8 @@
 import { EventEmitter } from "node:events";
 
 // Live routing events for the dashboard map. Only fixed fields go out:
-// never prompts, keys, model strings from the client, or upstream error text.
+// never prompts, keys, or upstream error text. `model` is the internal model id
+// the router actually sent the attempt to, never the string the client asked for.
 export function createEvents() {
   const events = new EventEmitter();
   events.setMaxListeners(0);
@@ -20,6 +21,6 @@ export function clientLabel(userAgent) {
 export function trackRequest(events, req) {
   const id = ++events.seq;
   const client = clientLabel(req.headers["user-agent"]);
-  return (type, provider = null, status = null) =>
-    events.emit("route", { type, id, client, provider, status, ts: Date.now() });
+  return (type, provider = null, status = null, model = null) =>
+    events.emit("route", { type, id, client, provider, status, model, ts: Date.now() });
 }

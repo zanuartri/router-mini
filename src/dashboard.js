@@ -33,6 +33,7 @@ export function handleFavicon(res, pathname) {
   res.end(FAVICON_SVG);
 }
 
+const HOUR = 3_600_000;
 const providerName = (id) => PROVIDERS[id]?.name || id || "—";
 const clock = (ts) => new Date(ts).toLocaleTimeString("en-GB");
 const day = (ts) => new Date(ts).toLocaleDateString("en-US", { dateStyle: "medium" });
@@ -93,7 +94,7 @@ const QUOTA_MAX_SECONDS = 86_400;
 const QUOTA_FALLBACK_SECONDS = 60;
 
 const SKELETON_CARDS = Array.from(
-  { length: 5 },
+  { length: 4 },
   () =>
     `<div class="quota-card skeleton-card" aria-hidden="true"><span class="skeleton sk-line sk-title"></span><span class="skeleton sk-line"></span><span class="skeleton sk-meter"></span><span class="skeleton sk-line sk-short"></span></div>`,
 ).join("");
@@ -293,39 +294,54 @@ function providerState(rows, id) {
   return matching.some((row) => row.active) ? "Connected" : "Disabled";
 }
 
-const MAP_POSITIONS = {
-  commandcode: [77, 24],
-  "opencode-go": [80, 69],
-  deepseek: [50, 87],
-  openrouter: [20, 69],
-};
+const CLIENT_NODES = ["pi", "omp", "opencode", "other"];
+const utcTime = (ts) => new Date(ts).toLocaleTimeString("en-GB", { timeZone: "UTC" });
+const GRAPH_HOURS = 24;
 
-const mapNode = (id, name, sub, [x, y], extra = "") =>
-  `<div class="node${extra}" data-node="${id}" style="left:${x}%;top:${y}%"><b>${name}</b><small>${sub}</small></div>`;
+const journeyNode = (id, name, sub, extra = "") =>
+  `<div class="journey-node${extra}" data-node="${id}"><b>${name}</b><small>${sub}</small></div>`;
+
+// Hourly provider attempts (UTC); the browser shows the last 3, 6 or 24 of them.
+function hourlyAttempts(db) {
+  const start = Math.floor(Date.now() / HOUR) * HOUR - (GRAPH_HOURS - 1) * HOUR;
+  const buckets = Array.from({ length: GRAPH_HOURS }, (_, i) => ({
+    hour: new Date(start + i * HOUR).toISOString().slice(11, 13) + ":00",
+    ok: 0,
+    failed: 0,
+  }));
+  for (const row of usageSince(db, new Date(start).toISOString())) {
+    const bucket = buckets[Math.min(GRAPH_HOURS - 1, Math.floor((Date.parse(row.ts) - start) / HOUR))];
+    if (bucket) bucket[row.status === "ok" ? "ok" : "failed"] += 1;
+  }
+  return buckets;
+}
 
 function dashboardPage(db, res, host) {
   const rows = listProviders(db);
-  const providers = Object.entries(MAP_POSITIONS)
-    .map(([id, position]) => {
-      const state = providerState(rows, id);
-      return mapNode(id, esc(providerName(id)), state === "Connected" ? "Ready" : state, position);
-    })
+  const clients = CLIENT_NODES.map((id) => journeyNode(id, id === "other" ? "client" : id, "Idle")).join("");
+  const providers = Object.keys(PROVIDERS)
+    .map((id) => journeyNode(id, esc(providerName(id)), providerState(rows, id)))
     .join("");
-  const activity = recentUsage(db, 5)
+  const activity = recentUsage(db, 7)
     .map((row) => {
       const ok = row.status === "ok";
-      return `<li><span class="${ok ? "good" : "error"}" aria-hidden="true">${ok ? "✓" : "×"}</span><div><b>${ok ? "Success" : "Failed attempt"}</b><small>${esc(providerName(row.provider))} · ${esc(row.http_status)}</small></div><time>${esc(clock(row.ts))}</time></li>`;
+      return `<li><span class="${ok ? "good" : "error"}" aria-hidden="true">${ok ? "✓" : "×"}</span><div><b>${esc(providerName(row.provider))} <span class="mono">· ${esc(row.http_status)}</span></b><small>${esc(row.model)} · ${ok ? "Succeeded" : "Failed attempt"}</small></div><time datetime="${esc(row.ts)}">${esc(utcTime(row.ts))}</time></li>`;
     })
     .join("");
-  const body = `${top("Dashboard", "Routing overview", `<span class="pill mono"><i class="dot warning"></i><span id="live">Connecting</span></span>`)}
+  const buckets = esc(JSON.stringify(hourlyAttempts(db)));
+  const body = `<header class="dashbar"><span class="stream"><i class="dot warning"></i><strong id="live" role="status">Connecting</strong></span><span class="dash-period mono">${new Date().toISOString().slice(0, 10)} · UTC</span></header>
   <div class="dashboard-grid">
-  <div class="mapbox"><div class="map-head"><h2>Route map</h2></div>
-  <div class="graph" id="graph" role="group" aria-label="Live routes through router-mini to four providers">
-  ${mapNode("client", "client", "Client", [50, 12])}${mapNode("router", "router-mini", "/v1", [50, 49], " router")}${providers}
+  <section class="mapbox" aria-labelledby="route-title"><div class="map-head"><h2 id="route-title">Route map</h2><small>Client → Router → Provider</small></div>
+  <div class="graph" id="graph" role="group" aria-label="Live routes from clients through router-mini to providers">
+  <div class="lane client-lane"><small>Clients</small><div>${clients}</div></div>
+  <div class="lane router-lane"><small>Router</small>${journeyNode("router", "router-mini", "/v1", " hub")}</div>
+  <div class="lane provider-lane"><small>Providers</small><div>${providers}</div></div>
   </div>
-  <div class="map-foot"><div><output id="route-state" aria-live="polite">Waiting for requests</output><p id="route-detail"></p></div></div></div>
-  <aside class="activity" aria-labelledby="activity-title"><h2 id="activity-title">Recent activity</h2><ol id="activity">${activity}</ol>${activity ? "" : `<p id="activity-empty">No requests yet.</p>`}</aside>
-  </div>${quotasMarkup(db)}`;
+  <div class="map-foot"><div><output id="route-state" aria-live="polite">Waiting for requests</output><p id="route-detail"></p></div><small class="mono" id="route-id"></small></div></section>
+  <section class="activity" aria-labelledby="activity-title"><div class="section-head"><h2 id="activity-title">Recent activity</h2><a href="/dashboard/usage">Usage <span aria-hidden="true">↗</span></a></div><ol id="activity">${activity}</ol>${activity ? "" : `<p id="activity-empty" class="empty-copy">No requests yet.</p>`}</section>
+  </div>
+  <section class="quota-section" aria-labelledby="dashboard-quotas"><div class="section-head"><h2 id="dashboard-quotas">Provider limits &amp; balances</h2><a href="/dashboard/providers">Providers <span aria-hidden="true">↗</span></a></div>${quotaGrid(db)}</section>
+  <section class="traffic" aria-labelledby="traffic-title"><div class="section-head"><div><h2 id="traffic-title">Provider attempts</h2><p id="traffic-summary"></p></div><label>Period <select id="chart-period"><option value="6">Last 6 hours</option><option value="3">Last 3 hours</option><option value="24">Last 24 hours</option></select></label></div><div id="traffic-bars" data-buckets="${buckets}"></div></section>`;
   return sendHtml(res, 200, page("Dashboard", body, { current: "/dashboard", host }));
 }
 
@@ -434,7 +450,6 @@ async function playgroundChat(ctx, req, res, rawBody) {
   });
 }
 
-const HOUR = 3_600_000;
 const compact = (n) => new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(n);
 
 function lineChart(title, values, labels, unit) {

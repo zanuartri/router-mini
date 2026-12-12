@@ -109,14 +109,105 @@ main{transition:margin-left .22s cubic-bezier(.4,0,.2,1)}
 @media(max-width:640px){.theme-control{display:flex;gap:2px}.theme-control .theme-launch,.theme-control form{width:auto}.theme-control button{width:auto;padding:4px 6px;min-height:40px}}
 @media(prefers-reduced-motion:reduce){.brand,.brand-name{transition:none}}
 
-/* sidebar header: one row expanded, stacked+centered collapsed; every item is a 42px box, icon column centre x=21 */
+/* sidebar header layout lives in the dashboard v2 shell block below; only the toggle icon size is shared here */
 @media(min-width:641px){
-.sidebar-top{display:block;position:relative;width:100%;height:42px;transition:height .22s cubic-bezier(.4,0,.2,1)}
-.sidebar-compact .sidebar-top{height:88px}
-.sidebar-top .brand{position:absolute;left:9px;top:9px}
-.sidebar-top #sidebar-toggle{position:absolute;left:0;top:0;width:42px;height:42px;min-height:42px;border-radius:8px;transform:translateX(calc(var(--sidebar) - 67px));transition:transform .22s cubic-bezier(.4,0,.2,1)}
-.sidebar-compact .sidebar-top #sidebar-toggle{transform:translateY(46px)}
 #sidebar-toggle .nav-icon{width:22px;height:22px}
 }
 @media(prefers-reduced-motion:reduce){.sidebar-top,#sidebar-toggle{transition:none!important}}
 @media(min-width:641px){nav a,.theme-control a,.theme-launch{padding-inline:10px}}
+
+/* dashboard v2 */
+:root:not([data-theme=soft]){--bg:#f5f5f3;--rail:#ececea;--surface:#fff;--line:#c4c4be;--grid:#d8d8d3;--em:#e5e5e1;--active:#9b5915;--warn:#82500e;--ink:#191919;--muted:#585852;--ok:var(--ink);--error:var(--ink);--track:#e5e5e1;--meter:#363636;--glow:#9b591555;--radius:10px;--shadow:2px 2px 0 #d5d5cf}
+:root[data-theme=dark]{--bg:#151515;--rail:#1c1c1c;--surface:#222;--line:#50504e;--grid:#3d3d3b;--em:#333330;--active:#f0a550;--warn:#f0a550;--ink:#f4f4f1;--muted:#bdbdb6;--ok:var(--ink);--error:var(--ink);--track:#3a3a37;--meter:#d4d4cf;--glow:#f0a55066;--shadow:2px 2px 0 #080808}
+.theme-control{border-top:1px solid var(--line);padding-top:8px}
+main{padding:22px clamp(14px,2.5vw,40px) 38px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.dashbar{display:flex;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap;min-height:38px}
+.stream{display:inline-flex;align-items:center;gap:7px}.stream .dot{color:var(--active)}.stream .dot.good{color:var(--ok)}.stream .dot.warning{color:var(--active)}
+.dash-period{color:var(--muted)}
+.dashboard-grid{grid-template-columns:minmax(0,1.64fr) minmax(290px,1fr);gap:14px;align-items:stretch}
+.mapbox,.activity,.traffic{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);min-width:0}
+.map-head,.map-foot,.section-head{min-height:49px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.map-head,.map-foot,.activity .section-head,.traffic{padding-inline:14px}
+.map-foot p{margin:0}.map-foot output{font-weight:650;font-size:13px}.map-foot p:empty{display:none}
+.graph{height:272px;display:grid;grid-template-columns:1fr .92fr 1.2fr;column-gap:clamp(7px,2.2vw,40px);padding:12px 12px 10px;background-size:12px 12px}
+.lane{display:flex;flex-direction:column;min-width:0;justify-content:center;gap:6px}
+.lane>small{align-self:center;z-index:1;background:var(--bg);padding:0 5px;font-size:11px}
+.lane>div:not(.journey-node){display:grid;gap:6px}
+.journey-node{position:relative;z-index:1;background:var(--surface);border:1px solid var(--line);border-radius:7px;padding:5px 7px;min-height:40px;display:grid;align-content:center;text-align:center;box-shadow:1px 2px 0 var(--grid);overflow-wrap:anywhere;transition:border-color .25s ease,box-shadow .25s ease}
+.journey-node b{font-size:12px;line-height:1.15}.journey-node small{display:block;font:11px/1.35 Consolas,monospace}
+.hub{background:var(--ink);color:var(--bg);border-color:var(--ink)}.hub small{color:inherit}
+.journey-node.routing-active{outline:0;animation:none;border-color:var(--active);box-shadow:0 0 0 1px var(--active)}
+.route-edge{stroke:var(--line)}.route-edge.active,.route-edge.failed,.route-edge.limited{stroke-width:2.3}.route-flow.active{stroke:var(--active)}
+.section-head a{text-decoration:underline;text-underline-offset:3px;padding-block:8px;font-size:12px}
+.activity h2{margin:0}.activity ol{padding:0;margin:0}
+.activity li{grid-template-columns:20px minmax(0,1fr) auto;gap:8px;padding:7px 12px;align-items:center;border:0;border-top:1px solid var(--line);min-height:47px;animation:quota-in .3s ease both}
+.activity li>span{font:11px Consolas,monospace}.activity li>div{min-width:0}
+.activity li b{font-size:12px;overflow-wrap:anywhere}.activity li small{font-size:11px}.activity li time{font-size:11px}
+.empty-copy{padding:14px;border-top:1px solid var(--line)}
+.quota-section,.traffic{margin-top:17px}
+.quota-section .section-head{min-height:40px}
+.quota-section .quota-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.quota-card{padding:10px;min-height:112px;display:grid;align-content:start;gap:2px}.quota-card h3{font-size:13px}
+.quota-card strong{font-size:19px;line-height:1.15;letter-spacing:-.025em;margin:3px 0 0}
+.quota-card meter{height:8px;margin:2px 0 0}.quota-card small{font-size:11px}.meter-slot{display:block;height:8px;margin-top:2px}
+.skeleton-card{min-height:112px}
+.traffic{padding-block:10px 12px}.traffic .section-head{align-items:start}.traffic label{font-size:12px;white-space:nowrap}
+#traffic-summary{font-size:12px}.traffic-plot{display:grid;grid-template-columns:24px 1fr;gap:6px}
+.traffic-axis{display:flex;flex-direction:column;justify-content:space-between;align-items:end;margin-bottom:22px;color:var(--muted)}
+.traffic-columns{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:5px;min-width:0}
+.traffic-bucket{display:grid;grid-template-rows:78px 22px;gap:2px;min-width:0;text-align:center}
+.traffic-stack{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;border-bottom:1px solid var(--line);background:repeating-linear-gradient(to top,transparent 0 24px,var(--grid) 24px 25px)}
+.traffic-stack i{width:min(58%,48px);background:var(--ink);display:block;flex:none;transform-origin:bottom;animation:bar-in .4s ease both}
+.traffic-stack i.failed{background:repeating-linear-gradient(135deg,var(--active) 0 2px,var(--surface) 2px 4px)}
+.traffic-stack i:first-child{order:1}.traffic-stack i:last-child{order:0}
+.traffic-bucket time{font-size:10px;color:var(--muted)}
+.traffic details{margin-top:4px}.traffic summary{min-height:26px;list-style:revert;font-size:12px}
+.traffic table{border-collapse:collapse;width:100%;font-size:12px;text-align:left}.traffic td,.traffic th{padding:4px;border-top:1px solid var(--line)}
+@keyframes bar-in{from{transform:scaleY(0)}to{transform:none}}
+@media(max-width:1000px){.dashboard-grid{grid-template-columns:1fr}.quota-section .quota-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){
+ main{padding:13px 10px 27px}
+ .graph{column-gap:8px;padding:8px 4px;height:255px}
+ .journey-node{padding:4px 2px}.journey-node b{font-size:11px}.journey-node small{font-size:10px}
+ .map-head,.map-foot,.activity .section-head,.traffic{padding-inline:8px}.map-head small{font-size:10px}
+ .traffic label{display:grid}.traffic-bucket time{font-size:9px}
+}
+@media(prefers-reduced-motion:reduce){.activity li,.traffic-stack i,.journey-node{animation:none;transition:none}}
+
+/* dashboard v2 shell: sidebar metrics from the approved mockup */
+body{--sidebar:200px}body.sidebar-compact{--sidebar:62px}
+#chrome{padding:16px 10px 12px;gap:22px}
+.sidebar-top{display:flex;flex-direction:row;align-items:center;justify-content:space-between;width:100%;height:auto;gap:8px}
+.sidebar-top .brand{position:static;display:flex;align-items:center;gap:8px;width:auto;height:auto;max-width:none;overflow:visible;padding-left:4px}
+.sidebar-top .brand .mark{width:26px;height:26px;flex:none}
+.brand-name{position:static;transform:none;max-width:none;opacity:1;font-weight:750;font-size:15px;line-height:1;white-space:nowrap;transition:none}
+.sidebar-top #sidebar-toggle{position:static;transform:none;width:36px;height:38px;min-height:30px;padding:0;border:0;border-radius:8px;display:grid;place-items:center;background:transparent}
+nav a,.theme-control button,.theme-control a{min-height:44px;padding:0 8px;gap:7px}
+.nav-icon{width:18px;height:18px;flex:none;text-align:center}
+.theme-control{display:flex;justify-content:space-between;align-items:center;gap:2px;border-top:1px solid var(--line);padding-top:8px;margin-top:auto}
+.theme-control form{margin:0;display:flex}
+.theme-control button{width:auto;justify-content:flex-start;padding:0 8px;gap:7px;background:transparent;text-align:left}
+.theme-control form button{min-height:44px}
+.theme-control .nav-label{font-size:12px}
+.sidebar-compact .sidebar-top{flex-direction:column;align-items:center;justify-content:flex-start;gap:8px}
+.sidebar-compact #chrome .brand{padding:0}
+.sidebar-compact #chrome .brand-name,.sidebar-compact #chrome .nav-label{display:none}
+.sidebar-compact nav a,.sidebar-compact .theme-control button,.sidebar-compact .theme-control a{width:40px;justify-content:center;padding:0}
+.sidebar-compact .theme-control{flex-direction:column;align-items:center;gap:6px}
+.sidebar-compact .theme-control form{width:40px}
+@media(max-width:640px){
+ body,body.sidebar-compact{--sidebar:54px}
+ #chrome{position:fixed;overflow-y:auto;display:flex;inset:0 auto 0 0;width:188px;padding:10px 6px;gap:14px;border-right:1px solid var(--line);border-bottom:0;box-shadow:8px 0 24px #0003}
+ .sidebar-compact #chrome{width:var(--sidebar);box-shadow:none}
+ .sidebar-top,.sidebar-compact .sidebar-top{flex-direction:row;justify-content:space-between!important;height:auto;padding:0}
+ .sidebar-compact #chrome .sidebar-top{flex-direction:column;padding:0}
+ .sidebar-top .brand{padding-left:0}
+ nav,.sidebar-compact nav{display:grid;gap:3px}
+ .theme-control,.sidebar-compact .theme-control{flex-direction:row;align-items:center;margin-top:auto}
+ .sidebar-compact .theme-control{flex-direction:column}
+ .theme-control :is(a,button),.sidebar-compact .theme-control :is(a,button){min-height:44px;width:auto}
+ .sidebar-compact .theme-control :is(a,button),.sidebar-compact .theme-control form{width:40px}
+ body:not(.sidebar-compact) .theme-control .nav-label{display:inline}
+ main{padding:13px 10px 27px}
+}

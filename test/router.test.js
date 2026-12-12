@@ -525,7 +525,14 @@ test("favicon loads without a session for signed-out pages", async () => {
   assert.match(login.text, /<link rel="icon" type="image\/svg\+xml" href="\/favicon\.svg">/);
 });
 
-test("route map gives each active client its own node and edge state", () => {
+test("route map lists every client label and keeps unknown clients on one node", async () => {
+  const cookie = await dashboardCookie();
+  const dashboard = await call("/dashboard", { key: null, headers: { Cookie: cookie } });
+  const lane = dashboard.text.match(/<div class="lane client-lane">(.*?)<\/div><\/div>/s);
+  assert.ok(lane, "client lane");
+  assert.deepEqual([...lane[1].matchAll(/data-node="([^"]+)"/g)].map((match) => match[1]), ["pi", "omp", "opencode", "other"]);
+  assert.match(lane[1], /data-node="other"><b>client<\/b>/);
+
   const sandbox = {
     document: { documentElement: { dataset: {} }, querySelectorAll: () => [], addEventListener() {} },
   };
@@ -535,8 +542,7 @@ test("route map gives each active client its own node and edge state", () => {
   assert.deepEqual([state.pi.status, state.pi.moving], ["active", true]);
   assert.deepEqual([state.omp.status, state.omp.moving], ["failed", false]);
   assert.equal(state.opencode, undefined);
-  assert.deepEqual(Array.from(sandbox.clientLayout(state), (n) => n.id), ["pi", "omp", "other"]);
-  assert.equal(sandbox.clientLayout({}).length, 0); // idle: the single Client node stays
+  assert.deepEqual([state.other.status, state.other.moving], ["active", true]);
 });
 
 test("playground streams through the dashboard session and reports routing details", async () => {

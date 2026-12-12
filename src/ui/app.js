@@ -70,6 +70,16 @@ document.addEventListener("DOMContentLoaded", () => {
       setSidebar(compact);
       if (!narrow.matches) store.set("router-mini-sidebar", compact ? "compact" : "wide");
     });
+    // On a phone the sidebar is an overlay drawer: Escape and moving into the page close it.
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && narrow.matches && !document.body.classList.contains("sidebar-compact")) {
+        setSidebar(true);
+        toggle.focus();
+      }
+    });
+    document.querySelector("main")?.addEventListener("focusin", () => {
+      if (narrow.matches) setSidebar(true);
+    });
   }
 
   if ($(".quota-grid")) {
@@ -78,6 +88,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   if ($("#playground-form")) playground();
   if ($("#graph")) routeMap();
+  if ($("#traffic-bars")) traffic();
 });
 
 function quotaText(q) {
@@ -132,21 +143,41 @@ async function loadQuotas(refresh) {
   }
   if (refresh) result.textContent = "Balances updated.";
 
+  // Every card has the same rows (name, kind · status, value, meter slot, note) so the grid lines up.
+  // The balance is the headline; the meter tracks the fullest window limit, which is what blocks requests.
+  const fullest = (list) => list.reduce((a, b) => (!a || b.used / b.total > a.used / a.total ? b : a), null);
+  const amount = (v) => Number(v).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  const kindOf = (q) => (q.isBalance ? (q.currency ? `Balance (${q.currency})` : "Credits") : `${q.name} limit`);
+  const resetText = (iso) => {
+    const at = new Date(iso);
+    if (!iso || Number.isNaN(at.getTime())) return "";
+    const day = at.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+    const time = at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" });
+    return `Resets ${day} · ${time} UTC`;
+  };
   const card = (quota) => {
+    const list = quota.ok ? quota.quotas || [] : [];
+    const balance = list[0]?.isBalance ? list[0] : null;
+    const windows = list.filter((item) => !item.isBalance);
+    const window = fullest(windows);
+    const value = balance || window;
+    const status = quota.ok ? "Connected" : /credential|authentication|api key/i.test(quota.message || "") ? "Key required" : "Unavailable";
     const node = el("article", { className: "quota-card" }, el("h3", { textContent: quota.name }));
-    if (quota.plan) node.append(el("small", { textContent: quota.plan }));
-    if (!quota.ok || !quota.quotas?.length) {
-      node.append(el("strong", { textContent: "unavailable" }), el("small", { textContent: quota.message || "No quota data." }));
+    node.append(el("small", { textContent: `${value ? kindOf(value) : "Quota"} · ${status}` }));
+    if (!value) {
+      node.append(el("strong", { textContent: "Unavailable" }), el("span", { className: "meter-slot" }), el("small", { textContent: quota.message || "No quota data." }));
+      return node;
     }
-    for (const q of quota.quotas || []) {
-      node.append(el("strong", { textContent: quotaText(q) }), el("small", { textContent: q.name }));
-      if (q.total > 0 && (!q.isBalance || q.used > 0)) {
-        const meter = el("meter", { max: q.total, value: q.used });
-        meter.setAttribute("aria-label", `${quota.name} ${q.name}: ${quotaText(q)}`);
-        node.append(meter);
-      }
-      if (q.resetAt) node.append(el("small", { textContent: "Resets " + new Date(q.resetAt).toLocaleString("en-US") }));
-    }
+    node.append(el("strong", { textContent: quotaText(value) }));
+    if (window && window.total > 0) {
+      const meter = el("meter", { max: window.total, value: window.used });
+      meter.setAttribute("aria-label", `${quota.name} ${window.name}: ${quotaText(window)}`);
+      node.append(meter);
+    } else node.append(el("span", { className: "meter-slot" }));
+    const note = balance
+      ? windows.map((item) => `${item.name} ${amount(item.used)}/${amount(item.total)}`).join(" · ") || resetText(balance.resetAt)
+      : resetText(value.resetAt);
+    if (note) node.append(el("small", { textContent: note }));
     return node;
   };
   for (const grid of grids) {
@@ -321,29 +352,19 @@ function routeState(requests) {
   return state;
 }
 
-// Active clients share the top row in a fixed order, so nodes do not swap places.
-function clientLayout(state) {
-  const shown = CLIENTS.filter((id) => state[id]);
-  return shown.map((id, i) => ({ id, x: ((i + 0.5) / shown.length) * 100, y: shown.length > 1 ? 8.5 : 12 }));
-}
-
 function routeMap() {
   const graph = document.getElementById("graph");
   const nodes = Object.fromEntries([...graph.querySelectorAll("[data-node]")].map((node) => [node.dataset.node, node]));
   const names = Object.fromEntries(Object.entries(nodes).map(([id, node]) => [id, node.querySelector("b").textContent]));
   const idle = Object.fromEntries(Object.entries(nodes).map(([id, node]) => [id, node.querySelector("small").textContent]));
-  const providerIds = Object.keys(nodes).filter((id) => id !== "client" && id !== "router");
-  for (const id of CLIENTS) {
-    nodes[id] = el("div", { className: "node client-node", hidden: true }, el("b", { textContent: id }), el("small", { textContent: "Client" }));
-    graph.append(nodes[id]);
-  }
+  const providerIds = Object.keys(nodes).filter((id) => id !== "router" && !CLIENTS.includes(id));
   const ns = "http://www.w3.org/2000/svg";
   const canvas = document.createElementNS(ns, "svg");
   canvas.classList.add("route-edges");
   canvas.setAttribute("aria-hidden", "true");
   graph.prepend(canvas);
   const edges = new Map();
-  for (const name of ["client", ...CLIENTS, ...providerIds]) {
+  for (const name of [...CLIENTS, ...providerIds]) {
     const base = document.createElementNS(ns, "path");
     const flow = document.createElementNS(ns, "path");
     base.classList.add("route-edge");
@@ -351,33 +372,32 @@ function routeMap() {
     canvas.append(base, flow);
     edges.set(name, { base, flow });
   }
+  // Clients leave from their right edge into the router's left edge; the router leaves from its right edge to each provider's left edge.
   function draw() {
-    const router = [nodes.router.offsetLeft, nodes.router.offsetTop];
-    const clients = [...CLIENTS, "client"].filter((id) => !nodes[id].hidden);
+    const box = graph.getBoundingClientRect();
+    const point = (node, side) => {
+      const rect = node.getBoundingClientRect();
+      return [rect[side] - box.left, rect.top + rect.height / 2 - box.top];
+    };
     for (const [name, { base, flow }] of edges) {
-      const inbound = name === "client" || CLIENTS.includes(name);
-      const position = [nodes[name].offsetLeft, nodes[name].offsetTop];
-      const [[x, y], [ex, ey]] = inbound ? [position, router] : [router, position];
-      const dx = ex - x;
-      const dy = ey - y;
-      const bend = inbound && clients.length === 1 ? 28 : Math.sign(dx || 1) * 22;
-      const d = nodes[name].hidden ? "" : `M ${x} ${y} C ${x + dx * 0.46 + bend} ${y + dy * 0.13} ${ex - dx * 0.21 + bend} ${ey - dy * 0.22} ${ex} ${ey}`;
+      const inbound = CLIENTS.includes(name);
+      const [x, y] = point(inbound ? nodes[name] : nodes.router, "right");
+      const [ex, ey] = point(inbound ? nodes.router : nodes[name], "left");
+      const middle = (x + ex) / 2;
+      const d = `M ${x} ${y} C ${middle} ${y} ${middle} ${ey} ${ex} ${ey}`;
       base.setAttribute("d", d);
       flow.setAttribute("d", d);
     }
   }
-  new ResizeObserver(draw).observe(graph);
+  const resizer = new ResizeObserver(draw);
+  resizer.observe(graph);
+  for (const node of Object.values(nodes)) resizer.observe(node);
 
   // One entry per request.
   const live = new Map();
   function render() {
     const state = routeState(live.values());
     const busy = [...live.values()].some((request) => !request.done);
-    const layout = clientLayout(state);
-    for (const id of CLIENTS) nodes[id].hidden = !state[id];
-    for (const { id, x, y } of layout) Object.assign(nodes[id].style, { left: `${x}%`, top: `${y}%` });
-    nodes.client.hidden = layout.length > 0;
-    draw();
     for (const [name, { base, flow }] of edges) {
       const { status = "", moving = false, reverse = false } = state[name] || {};
       base.setAttribute("class", "route-edge " + status);
@@ -403,11 +423,12 @@ function routeMap() {
 
   function log(icon, color, title, summary, ts) {
     document.getElementById("activity-empty")?.remove();
+    const time = new Date(ts);
     activity.prepend(el("li", {},
       el("span", { className: color, textContent: icon }),
       el("div", {}, el("b", { textContent: title }), el("small", { textContent: summary })),
-      el("time", { textContent: new Date(ts).toLocaleTimeString("en-GB") })));
-    while (activity.children.length > 5) activity.lastElementChild.remove();
+      el("time", { dateTime: time.toISOString(), textContent: time.toLocaleTimeString("en-GB", { timeZone: "UTC" }) })));
+    while (activity.children.length > 7) activity.lastElementChild.remove();
   }
 
   function handle(event) {
@@ -415,8 +436,11 @@ function routeMap() {
     if (!request) live.set(event.id, (request = { client: clientKey(event.client), providers: new Map(), path: [], done: false }));
     clearTimeout(request.timer);
     const name = names[event.provider] || "router-mini";
+    const from = names[request.client];
+    document.getElementById("route-id").textContent = "#" + String(event.id).padStart(3, "0");
     if (event.type === "start") {
-      say("Request received", `${event.client} → router-mini`);
+      label(nodes[request.client], "Sending");
+      say("Request received", `${from} → router-mini`);
     } else if (event.type === "provider") {
       request.providers.set(event.provider, { status: "active", moving: true });
       label(nodes[event.provider], "Sending request");
@@ -445,6 +469,9 @@ function routeMap() {
         for (const id of providerIds) {
           if (![...live.values()].some((other) => other.providers.has(id))) label(nodes[id], idle[id]);
         }
+        for (const id of CLIENTS) {
+          if (![...live.values()].some((other) => other.client === id)) label(nodes[id], idle[id]);
+        }
         render();
       }, 5000);
     }
@@ -460,8 +487,45 @@ function routeMap() {
     dot.className = "dot warning";
     for (const request of live.values()) clearTimeout(request.timer);
     live.clear();
-    for (const id of providerIds) label(nodes[id], idle[id]);
+    for (const id of [...CLIENTS, ...providerIds]) label(nodes[id], idle[id]);
+    document.getElementById("route-id").textContent = "";
     render();
   };
   source.onmessage = (message) => handle(JSON.parse(message.data));
+}
+
+// Hourly provider attempts, drawn from server-rendered buckets (UTC); the select picks how many hours to show.
+function traffic() {
+  const root = document.getElementById("traffic-bars");
+  const select = document.getElementById("chart-period");
+  const summary = document.getElementById("traffic-summary");
+  const all = JSON.parse(root.dataset.buckets || "[]");
+  const draw = () => {
+    const buckets = all.slice(-Number(select.value));
+    const total = buckets.reduce((n, b) => n + b.ok + b.failed, 0);
+    const failed = buckets.reduce((n, b) => n + b.failed, 0);
+    summary.textContent = total ? `${total} attempts · ${failed} failed · UTC` : "No attempts in this period";
+    const peak = Math.max(...buckets.map((b) => b.ok + b.failed));
+    const max = Math.max(3, Math.ceil(peak / 3) * 3);
+    const axis = el("div", { className: "traffic-axis mono" }, ...[max, (max * 2) / 3, max / 3, 0].map((v) => el("span", { textContent: String(v) })));
+    axis.setAttribute("aria-hidden", "true");
+    // 24 columns are too narrow for a label each; keep at most eight so 390px stays legible.
+    const labelEvery = Math.ceil(buckets.length / 8);
+    const columns = el("div", { className: "traffic-columns" }, ...buckets.map((b, i) => {
+      const stack = el("div", { className: "traffic-stack" });
+      stack.append(el("i", { style: `height:${(b.ok / max) * 100}%` }), el("i", { className: "failed", style: `height:${(b.failed / max) * 100}%` }));
+      const label = i % labelEvery === 0 ? b.hour : "";
+      return el("div", { className: "traffic-bucket", title: `${b.hour} UTC · ${b.ok} succeeded · ${b.failed} failed` }, stack, el("time", { textContent: label }));
+    }));
+    const plot = el("div", { className: "traffic-plot" }, axis, columns);
+    plot.setAttribute("aria-hidden", "true");
+    const table = el("table", {},
+      el("thead", {}, el("tr", {}, ...["Hour (UTC)", "Succeeded", "Failed"].map((t) => el("th", { scope: "col", textContent: t })))),
+      el("tbody", {}, ...buckets.map((b) => el("tr", {}, el("td", { textContent: b.hour }), el("td", { textContent: String(b.ok) }), el("td", { textContent: String(b.failed) })))));
+    table.setAttribute("aria-label", "Provider attempts by hour");
+    const open = root.querySelector("details")?.open;
+    root.replaceChildren(plot, el("details", { open }, el("summary", { textContent: "View hourly counts" }), table));
+  };
+  select.addEventListener("change", draw);
+  draw();
 }

@@ -313,6 +313,12 @@ async function loadQuotas(refresh) {
     const first = list[0];
     if (!first) return `${account.label} · No quota data.`;
     const windows = list.filter((item) => !item.isBalance);
+    if (account.provider === "chatgpt" || (account.label && list.some((item) => /5.?hour|weekly/i.test(item.name)))) {
+      const parts = windows.map((item) => `${item.name} ${item.percent ? `${amount(item.used)}%` : `${Math.round((item.used / item.total) * 100)}%`}`);
+      const reset = windows.find((item) => item.resetAt)?.resetAt;
+      if (reset) parts.push(`Reset ${new Date(reset).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}`);
+      return `${account.label} · ${parts.length ? parts.join(" · ") : "No quota data."}`;
+    }
     const parts = [quotaText(first), ...windows.map((item) => `${item.name} ${amount(item.used)}/${amount(item.total)}`)];
     return `${account.label} · ${parts.join(", ")}`;
   };

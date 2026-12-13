@@ -44,10 +44,35 @@ function callbackHost(req) {
   }
 }
 
+export function dashboardReturnOrigin(req, port) {
+  const host = String(req.headers.host || "");
+  if (!isAllowedLocalHost(host, port)) return `http://127.0.0.1:${port}`;
+  const origin = req.headers.origin;
+  if (origin) {
+    try {
+      const parsed = new URL(origin);
+      if (parsed.protocol === "http:" && isAllowedLocalHost(parsed.host, port) && parsed.host.toLowerCase() === host.toLowerCase()) return parsed.origin;
+    } catch { /* use validated Host below */ }
+  }
+  return `http://${host}`;
+}
+
+function isAllowedLocalHost(hostHeader, port) {
+  const raw = String(hostHeader).trim().toLowerCase();
+  let hostname;
+  let hostPort;
+  try {
+    const parsed = new URL(`http://${raw}`);
+    hostname = parsed.hostname.replace(/^\\[|\\]$/g, "");
+    hostPort = parsed.port || String(port);
+  } catch { return false; }
+  return hostPort === String(port) && ["localhost", "127.0.0.1", "::1"].includes(hostname);
+}
+
 function dashboardRedirect(res, session, kind, message) {
-  const port = session.appPort || 20129;
-  const location = `http://127.0.0.1:${port}/dashboard/providers?${kind}=${encodeURIComponent(message)}`;
-  res.writeHead(302, { Location: location, "Cache-Control": "no-store" });
+  const location = new URL("/dashboard/providers", session.dashboardOrigin);
+  location.searchParams.set(kind, message);
+  res.writeHead(302, { Location: location.toString(), "Cache-Control": "no-store" });
   res.end();
 }
 
@@ -93,7 +118,7 @@ async function handleCallback(req, res, db, config, state) {
   }
 }
 
-export async function startChatgptLogin(db, config, { label, appPort, launchBrowser = config.chatgpt.openBrowser } = {}) {
+export async function startChatgptLogin(db, config, { label, appPort, dashboardOrigin, launchBrowser = config.chatgpt.openBrowser } = {}) {
   const name = String(label || "chatgpt").trim();
   if (!LABEL.test(name)) throw new Error("Account label must use letters, digits, dot, dash or underscore (max 40).");
   // One flow at a time: a second Connect supersedes the previous callback listener.
@@ -127,7 +152,7 @@ export async function startChatgptLogin(db, config, { label, appPort, launchBrow
     closeServer(server);
   }, LOGIN_TIMEOUT_MS);
   timer.unref?.();
-  sessions.set(state, { server, timer, verifier, state, redirectUri, port, label: name, appPort });
+  sessions.set(state, { server, timer, verifier, state, redirectUri, port, label: name, appPort, dashboardOrigin: dashboardOrigin || `http://127.0.0.1:${appPort || 20129}` });
   const authorizeUrl = buildAuthorizeUrl(config, { state, challenge: challengeFor(verifier), redirectUri });
   if (launchBrowser) openBrowser(authorizeUrl);
   return authorizeUrl;

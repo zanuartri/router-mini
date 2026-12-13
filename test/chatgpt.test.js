@@ -11,7 +11,7 @@ import { createApiKey } from "../src/auth.js";
 import { deleteCombo, deleteProvider, getProvider, listProviders, setCombo, upsertProvider } from "../src/db.js";
 import { cooldownLeft, resetCooldowns } from "../src/credentials.js";
 import { accessToken, buildAuthorizeUrl, CLIENT_ID, saveTokens, SCOPE } from "../src/providers/chatgpt.js";
-import { callbackPortError, closeChatgptLogins, startChatgptLogin } from "../src/oauth/chatgpt.js";
+import { callbackPortError, closeChatgptLogins, dashboardReturnOrigin, startChatgptLogin } from "../src/oauth/chatgpt.js";
 
 let upstream;
 let router;
@@ -163,9 +163,9 @@ after(async () => {
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
-async function call(pathname, { method = "GET", key = null, body, headers = {}, redirect = "manual" } = {}) {
+async function call(pathname, { method = "GET", key = null, body, headers = {}, redirect = "manual", url = router.url } = {}) {
   const isString = typeof body === "string";
-  const response = await fetch(router.url + pathname, {
+  const response = await fetch(url + pathname, {
     method,
     headers: {
       ...(key ? { Authorization: `Bearer ${key}` } : {}),
@@ -209,13 +209,15 @@ function addAccount(label, accountId) {
   );
 }
 
-async function startLogin(label) {
+async function startLogin(label, hostname = "127.0.0.1") {
   const cookie = await dashboardCookie();
+  const origin = `http://${hostname}:${new URL(router.url).port}`;
   const response = await call(`/dashboard/providers/chatgpt/connect?label=${encodeURIComponent(label)}`, {
-    headers: { Cookie: cookie, Origin: router.url },
+    url: origin,
+    headers: { Cookie: cookie, Origin: origin },
   });
   assert.equal(response.response.status, 303, response.text.slice(0, 200));
-  const waiting = new URL(response.response.headers.get("location"), router.url);
+  const waiting = new URL(response.response.headers.get("location"), origin);
   assert.equal(waiting.pathname, "/dashboard/providers");
   const url = new URL(waiting.searchParams.get("chatgpt_login") || "about:blank");
   return {
@@ -267,6 +269,7 @@ test("Connect uses PKCE and state, stores no plaintext token, and renders the co
   expectedChallenge = null;
 
   const login = await startLogin("cg-one");
+  assert.equal(login.waiting.origin, router.url);
   assert.equal(login.url.searchParams.get("response_type"), "code");
   assert.equal(login.url.searchParams.get("client_id"), CLIENT_ID);
   assert.equal(login.url.searchParams.get("code_challenge_method"), "S256");
@@ -508,6 +511,35 @@ test("a second Connect closes the previous callback listener", async () => {
   assert.equal(getProvider(router.db, "chatgpt").some((row) => row.name === "cg-second"), true);
   closeChatgptLogins();
   clearChatgptAccounts();
+});
+
+test("callback returns to the validated dashboard origin and cookie is Lax", async () => {
+  const port = Number(new URL(router.url).port);
+  for (const hostname of ["localhost", "127.0.0.1"]) {
+    const origin = `http://${hostname}:${port}`;
+    const login = await startLogin(`cg-${hostname === "localhost" ? "local" : "ipv4"}`, hostname);
+    assert.equal(login.waiting.origin, origin);
+    const callback = new URL(login.redirectUri.replace("localhost", "127.0.0.1"));
+    callback.searchParams.set("error", "access_denied");
+    callback.searchParams.set("state", login.state);
+    const response = await fetch(callback, { redirect: "manual" });
+    assert.equal(response.status, 302);
+    assert.equal(new URL(response.headers.get("location")).origin, origin);
+  }
+
+  const setCookie = (await fetch(router.url + "/dashboard/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: router.url },
+    body: "password=1234",
+    redirect: "manual",
+  })).headers.get("set-cookie");
+  assert.match(setCookie || "", /SameSite=Lax/i);
+  assert.doesNotMatch(setCookie || "", /SameSite=Strict/i);
+
+  const cookie = await dashboardCookie();
+  const after = await fetch(router.url + "/dashboard/providers", { headers: { Cookie: cookie } });
+  assert.equal(after.status, 200);
+  assert.match(await after.text(), /Providers/);
 });
 
 test("EADDRINUSE on the callback port names Codex CLI explicitly", () => {

@@ -10,7 +10,8 @@ import { createConfig } from "../src/config.js";
 import { startRouter } from "../src/app.js";
 import { createApiKey, hashKey } from "../src/auth.js";
 import { openDb, setCombo, upsertProvider } from "../src/db.js";
-import { resetCooldowns } from "../src/credentials.js";
+import { resetCooldowns, withAccounts } from "../src/credentials.js";
+import { UpstreamError } from "../src/errors.js";
 import { clientLabel } from "../src/events.js";
 import { getQuota } from "../src/usage.js";
 import { MODEL_CATALOG, PROVIDERS, parseModelRef } from "../src/catalog.js";
@@ -875,6 +876,38 @@ test("a combo skips a model that just hit a limit, and activity names the accoun
     assert.ok(row.account, "successful attempt records the account label");
   } finally {
     router.db.prepare("DELETE FROM providers WHERE name = 'second'").run();
+    resetCooldowns();
+  }
+});
+
+test("a plain 429 parks only that model on the account; a plan-limit 429 parks the whole account", async () => {
+  resetCooldowns();
+  upsertProvider(router.db, "commandcode", "apiKey", { apiKey: "k-a" }, "acc-a");
+  upsertProvider(router.db, "commandcode", "apiKey", { apiKey: "k-b" }, "acc-b");
+  const only = (names) => router.db.prepare("UPDATE providers SET active = CASE WHEN name IN (" + names.map(() => "?").join(",") + ") THEN 1 ELSE 0 END WHERE provider = 'commandcode'").run(...names);
+  try {
+    only(["acc-a", "acc-b"]);
+    const seen = [];
+    const run = (model, msg) =>
+      withAccounts(router.db, "commandcode", async (row) => {
+        seen.push(model + ":" + row.name);
+        if (row.name === "acc-a") throw new UpstreamError(429, msg, "commandcode", true);
+        return row.name;
+      }, null, model);
+    await run("m1", "slow down");
+    await run("m2", "slow down");
+    // m1: a (429) then b; m2: a is still free for m2, 429s again, then b
+    assert.deepEqual(seen, ["m1:acc-a", "m1:acc-b", "m2:acc-a", "m2:acc-b"]);
+    await run("m1", "slow down");
+    assert.deepEqual(seen.slice(4), ["m1:acc-b"]);
+    resetCooldowns();
+    seen.length = 0;
+    await run("m1", "You've reached your weekly usage limit for your plan");
+    await run("m2", "slow down");
+    assert.deepEqual(seen, ["m1:acc-a", "m1:acc-b", "m2:acc-b"]);
+  } finally {
+    router.db.prepare("DELETE FROM providers WHERE name IN ('acc-a', 'acc-b')").run();
+    router.db.prepare("UPDATE providers SET active = 1 WHERE name = 'cc'").run();
     resetCooldowns();
   }
 });

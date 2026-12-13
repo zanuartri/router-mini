@@ -6,10 +6,17 @@ import { UpstreamError } from "./errors.js";
 const cooldowns = new Map();
 const COOLDOWN_MS = { 401: 3600e3, 403: 3600e3, 402: 600e3, 429: 600e3 };
 
-export function markCooldown(row, status) {
+// A 429 on one model is usually that model's own rate limit: only that model is parked on the account.
+// Plan, quota or balance messages (and 401/402/403) park the whole account.
+const pairCooldowns = new Map();
+const ACCOUNT_WIDE = /usage limit|weekly|monthly|credit|quota|balance|plan/i;
+
+export function markCooldown(row, status, model = null, message = "") {
   const ms = COOLDOWN_MS[status];
-  if (ms) cooldowns.set(row.id, Date.now() + ms);
-  return Boolean(ms);
+  if (!ms) return false;
+  if (status === 429 && model && !ACCOUNT_WIDE.test(String(message))) pairCooldowns.set(row.id + "|" + model, Date.now() + ms);
+  else cooldowns.set(row.id, Date.now() + ms);
+  return true;
 }
 
 export function cooldownLeft(row) {
@@ -32,18 +39,20 @@ export function modelCooldownLeft(provider, model) {
 
 export function resetCooldowns() {
   cooldowns.clear();
+  pairCooldowns.clear();
   modelCooldowns.clear();
 }
 
-export function availableAccounts(db, provider) {
-  return getProvider(db, provider).filter((row) => (cooldowns.get(row.id) || 0) <= Date.now());
+export function availableAccounts(db, provider, model = null) {
+  const now = Date.now();
+  return getProvider(db, provider).filter((row) => (cooldowns.get(row.id) || 0) <= now && (!model || (pairCooldowns.get(row.id + "|" + model) || 0) <= now));
 }
 
 // Runs fn(row) on each available account until one succeeds; only limit/auth errors move on to the next account.
 // A pinned account (route suffix @label) is the only one tried; no failover to the others.
-export async function withAccounts(db, provider, fn, account = null) {
+export async function withAccounts(db, provider, fn, account = null, model = null) {
   const all = getProvider(db, provider);
-  const rows = availableAccounts(db, provider).filter((row) => !account || row.name === account);
+  const rows = availableAccounts(db, provider, model).filter((row) => !account || row.name === account);
   if (account && !all.some((row) => row.name === account)) {
     throw new UpstreamError(401, `No account "${account}" for provider: ${provider}`, provider, true);
   }
@@ -58,7 +67,7 @@ export async function withAccounts(db, provider, fn, account = null) {
     } catch (error) {
       if (error && typeof error === "object") error.account = row.name;
       // a lone account keeps the old behaviour: no cooldown, error goes straight to the fallback logic
-      if (all.length < 2 || !markCooldown(row, error.status)) throw error;
+      if (all.length < 2 || !markCooldown(row, error.status, model, error.message)) throw error;
       last = error;
     }
   }

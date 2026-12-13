@@ -58,7 +58,7 @@ async function attemptCommandCode({ db, config, provider, model, body, stream, a
     });
     if (!response.ok) throw await readUpstreamError(response, provider);
     return { response, kind: "commandcode", row };
-  }, account);
+  }, account, model);
 }
 
 async function attemptOpenAI({ db, config, provider, model, body, account }) {
@@ -71,7 +71,7 @@ async function attemptOpenAI({ db, config, provider, model, body, account }) {
     });
     if (!response.ok) throw await readUpstreamError(response, provider);
     return { response, kind: "openai", row };
-  }, account);
+  }, account, model);
 }
 
 function normalizedBody(body, stream) {

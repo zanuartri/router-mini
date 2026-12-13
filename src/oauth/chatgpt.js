@@ -18,6 +18,13 @@ function openBrowser(url) {
   }
 }
 
+export function callbackPortError(error, port) {
+  if (error?.code === "EADDRINUSE") {
+    return new Error(`Callback port ${port} is busy with another login (for example Codex CLI). Close it or set ROUTER_MINI_CHATGPT_CALLBACK_PORT.`);
+  }
+  return new Error(`Callback port ${port} is unavailable.`);
+}
+
 function closeServer(server) {
   try {
     server.close();
@@ -86,10 +93,11 @@ async function handleCallback(req, res, db, config, state) {
   }
 }
 
-export async function startChatgptLogin(db, config, { label, appPort }) {
+export async function startChatgptLogin(db, config, { label, appPort, launchBrowser = config.chatgpt.openBrowser } = {}) {
   const name = String(label || "chatgpt").trim();
   if (!LABEL.test(name)) throw new Error("Account label must use letters, digits, dot, dash or underscore (max 40).");
-  if (sessions.size >= 8) throw new Error("Too many ChatGPT logins in progress. Try again shortly.");
+  // One flow at a time: a second Connect supersedes the previous callback listener.
+  closeChatgptLogins();
 
   const { verifier, state } = createPkce();
   const server = http.createServer((req, res) => {
@@ -107,9 +115,9 @@ export async function startChatgptLogin(db, config, { label, appPort }) {
       // http://localhost:<port>/auth/callback redirect on Windows and Linux.
       server.listen(config.chatgpt.callbackPort, resolve);
     });
-  } catch {
+  } catch (error) {
     closeServer(server);
-    throw new Error(`Callback port ${config.chatgpt.callbackPort} is unavailable.`);
+    throw callbackPortError(error, config.chatgpt.callbackPort);
   }
 
   const port = server.address().port;
@@ -121,7 +129,7 @@ export async function startChatgptLogin(db, config, { label, appPort }) {
   timer.unref?.();
   sessions.set(state, { server, timer, verifier, state, redirectUri, port, label: name, appPort });
   const authorizeUrl = buildAuthorizeUrl(config, { state, challenge: challengeFor(verifier), redirectUri });
-  if (config.chatgpt.openBrowser) openBrowser(authorizeUrl);
+  if (launchBrowser) openBrowser(authorizeUrl);
   return authorizeUrl;
 }
 

@@ -11,7 +11,7 @@ import { createApiKey } from "../src/auth.js";
 import { deleteCombo, deleteProvider, getProvider, listProviders, setCombo, upsertProvider } from "../src/db.js";
 import { cooldownLeft, resetCooldowns } from "../src/credentials.js";
 import { accessToken, buildAuthorizeUrl, CLIENT_ID, saveTokens, SCOPE } from "../src/providers/chatgpt.js";
-import { closeChatgptLogins } from "../src/oauth/chatgpt.js";
+import { callbackPortError, closeChatgptLogins, startChatgptLogin } from "../src/oauth/chatgpt.js";
 
 let upstream;
 let router;
@@ -215,8 +215,15 @@ async function startLogin(label) {
     headers: { Cookie: cookie, Origin: router.url },
   });
   assert.equal(response.response.status, 303, response.text.slice(0, 200));
-  const url = new URL(response.response.headers.get("location"));
-  return { url, state: url.searchParams.get("state"), redirectUri: url.searchParams.get("redirect_uri") };
+  const waiting = new URL(response.response.headers.get("location"), router.url);
+  assert.equal(waiting.pathname, "/dashboard/providers");
+  const url = new URL(waiting.searchParams.get("chatgpt_login") || "about:blank");
+  return {
+    url,
+    waiting,
+    state: url.searchParams.get("state"),
+    redirectUri: url.searchParams.get("redirect_uri"),
+  };
 }
 
 async function finishLogin(login, code, state = login.state) {
@@ -449,4 +456,62 @@ test("Responses stream and nonstream convert text, tool calls and usage to chat.
     clearChatgptAccounts();
     resetCooldowns();
   }
+});
+
+test("waiting page has a visible browser fallback and a working Cancel", async () => {
+  closeChatgptLogins();
+  const cookie = await dashboardCookie();
+  const login = await startLogin("cg-wait");
+  const waiting = await call(`/dashboard/providers?chatgpt_login=${encodeURIComponent(login.url.toString())}`, { headers: { Cookie: cookie } });
+  assert.equal(waiting.response.status, 200);
+  assert.match(waiting.text, /Open login page/);
+  assert.match(waiting.text, /http-equiv="refresh"/);
+  assert.match(waiting.text, /action="\/dashboard\/providers\/chatgpt\/cancel"/);
+  assert.match(waiting.text, /Uses a private ChatGPT endpoint/);
+
+  const cancelled = await call("/dashboard/providers/chatgpt/cancel", { method: "POST", headers: { Cookie: cookie, Origin: router.url } });
+  assert.equal(cancelled.response.status, 303);
+  assert.match(cancelled.response.headers.get("location") || "", /notice=ChatGPT/);
+  closeChatgptLogins();
+});
+
+test("a second Connect closes the previous callback listener", async () => {
+  resetCooldowns();
+  clearChatgptAccounts();
+  closeChatgptLogins();
+  const config = router.ctx.config;
+  const appPort = new URL(router.url).port;
+  const first = await startChatgptLogin(router.db, config, { label: "cg-first", appPort });
+  const firstPort = new URL(new URL(first).searchParams.get("redirect_uri")).port;
+  const second = await startChatgptLogin(router.db, config, { label: "cg-second", appPort });
+  const firstState = new URL(first).searchParams.get("state");
+  const secondUrl = new URL(second);
+  const secondState = secondUrl.searchParams.get("state");
+  expectedChallenge = secondUrl.searchParams.get("code_challenge");
+
+  try {
+    const stale = await fetch(`http://127.0.0.1:${firstPort}/auth/callback?code=stale&state=${encodeURIComponent(firstState)}`, { redirect: "manual" });
+    await stale.text();
+    assert.equal(stale.status, 302);
+    assert.match(stale.headers.get("location") || "", /error=/);
+  } catch {
+    // ECONNREFUSED is the expected result when the old listener was closed.
+  }
+  assert.equal(getProvider(router.db, "chatgpt").some((row) => row.name === "cg-first"), false);
+
+  const current = new URL(secondUrl.searchParams.get("redirect_uri"));
+  current.searchParams.set("code", "current-code");
+  current.searchParams.set("state", secondState);
+  const done = await fetch(current.toString().replace("localhost", "127.0.0.1"), { redirect: "manual" });
+  await done.text();
+  assert.equal(done.status, 302);
+  assert.equal(getProvider(router.db, "chatgpt").some((row) => row.name === "cg-second"), true);
+  closeChatgptLogins();
+  clearChatgptAccounts();
+});
+
+test("EADDRINUSE on the callback port names Codex CLI explicitly", () => {
+  const busy = Object.assign(new Error("listen EADDRINUSE"), { code: "EADDRINUSE" });
+  assert.match(callbackPortError(busy, 1455).message, /another login.*Codex CLI/);
+  assert.match(callbackPortError(new Error("boom"), 1455).message, /unavailable/);
 });

@@ -109,6 +109,11 @@ shown as **Reconnect** in the Providers table. A 429 `usage_limit_reached` parks
 affected account/model until the upstream reset time (about five hours); a combo moves to its
 next seat immediately, and the dashboard shows the remaining limit in minutes.
 
+After an account is connected, a pinned one-request check is available without printing tokens:
+`set ROUTER_MINI_API_KEY=<router-api-key>` then `npm run chatgpt:smoke` (add `ROUTER_MINI_PORT` if the
+router is not on 20129). It sends one short `cg/gpt-6-luna` request and prints only status, model and
+usage counts.
+
 This provider talks to OpenAI's private Codex backend (`https://chatgpt.com/backend-api/codex/responses`)
 with a public Codex client id. Those endpoints, headers, models and client id can change or be
 blocked by OpenAI policy without notice; the static model list (`gpt-6-luna` and known backend

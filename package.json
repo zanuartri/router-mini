@@ -10,6 +10,7 @@
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning src/server.js",
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
+    "chatgpt:smoke": "node --disable-warning=ExperimentalWarning scripts/chatgpt-smoke.mjs",
     "import": "node --disable-warning=ExperimentalWarning src/cli.js import-9router",
     "keys": "node --disable-warning=ExperimentalWarning src/cli.js keys list"
   }

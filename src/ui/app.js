@@ -53,6 +53,33 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.addEventListener("submit", (event) => {
     const form = event.target;
+    if (form.matches("form[data-chatgpt-connect]")) {
+      event.preventDefault();
+      // Open in the click's synchronous stack so popup blockers allow the tab.
+      const popup = window.open("", "router-mini-chatgpt-login");
+      const label = new FormData(form).get("label") || "chatgpt";
+      const trusted = (value) => {
+        try {
+          const url = new URL(value, window.location.href);
+          return url.origin === "https://auth.openai.com" && url.pathname === "/oauth/authorize" ? url.toString() : null;
+        } catch {
+          return null;
+        }
+      };
+      fetch(`/dashboard/providers/chatgpt/connect?popup=1&label=${encodeURIComponent(label)}`)
+        .then((response) => response.json())
+        .then((data) => {
+          const authorizeUrl = trusted(data.authorizeUrl);
+          if (!authorizeUrl) throw new Error(data.error || "Could not start login");
+          if (popup) popup.location.replace(authorizeUrl);
+          window.location.assign(`/dashboard/providers?chatgpt_login=${encodeURIComponent(authorizeUrl)}`);
+        })
+        .catch(() => {
+          if (popup) popup.close();
+          window.location.assign("/dashboard/providers?error=Could%20not%20start%20ChatGPT%20login.");
+        });
+      return;
+    }
     if (!form.dataset.confirm) return;
     event.preventDefault();
     const dialog = $("#confirm-dialog");

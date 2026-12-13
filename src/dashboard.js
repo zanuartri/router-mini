@@ -8,7 +8,7 @@ import { quotaForAccount } from "./usage.js";
 import { errorPayload } from "./errors.js";
 import { cooldownLeft, modelCooldownLeft } from "./credentials.js";
 import { sameOrigin } from "./net.js";
-import { startChatgptLogin } from "./oauth/chatgpt.js";
+import { closeChatgptLogins, startChatgptLogin } from "./oauth/chatgpt.js";
 import { handleChat, testModel } from "./handlers/chat.js";
 import { clientSeenRecently } from "./events.js";
 
@@ -86,9 +86,9 @@ const THEME_OPTIONS = [
 
 const DIALOGS = `<dialog id="themes" aria-labelledby="theme-title"><form method="dialog"><h2 id="theme-title">Appearance</h2><div class="theme-options" role="group" aria-label="Theme options">${THEME_OPTIONS}</div><div class="actions"><button class="primary">Done</button></div></form></dialog><dialog id="confirm-dialog" aria-labelledby="confirm-title"><form method="dialog"><h2 id="confirm-title"></h2><p>Clients using this configuration will lose access.</p><div class="actions"><button value="cancel">Cancel</button><button class="primary" value="ok">Confirm</button></div></form></dialog>`;
 
-function page(title, body, { current, flash } = {}) {
+function page(title, body, { current, flash, head = "" } = {}) {
   const signedIn = Boolean(current);
-  return `<!doctype html><html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · router-mini</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/dashboard/app.css"><script src="/dashboard/app.js"></script></head><body>${signedIn ? chrome(current) : ""}<main${signedIn ? "" : ' class="signed-out"'}>${body}<output id="result" aria-live="polite"${flash && !flash.ok ? ' class="error"' : ""}>${esc(flash?.message || "")}</output></main>${DIALOGS}</body></html>`;
+  return `<!doctype html><html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · router-mini</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/dashboard/app.css"><script src="/dashboard/app.js"></script>${head}</head><body>${signedIn ? chrome(current) : ""}<main${signedIn ? "" : ' class="signed-out"'}>${body}<output id="result" aria-live="polite"${flash && !flash.ok ? ' class="error"' : ""}>${esc(flash?.message || "")}</output></main>${DIALOGS}</body></html>`;
 }
 
 const top = (title, subtitle, aside = "") => `<div class="top"><div><h1>${title}</h1><p>${subtitle}</p></div>${aside}</div>`;
@@ -269,11 +269,18 @@ export async function handleDashboard({ db, config, events }, req, res, url, met
       const authorizeUrl = await startChatgptLogin(db, config, {
         label: url.searchParams.get("label"),
         appPort: req.socket.localPort,
+        launchBrowser: url.searchParams.get("popup") !== "1",
       });
-      return redirect(res, authorizeUrl);
+      if (url.searchParams.get("popup") === "1") return sendData(res, 200, { authorizeUrl });
+      return redirect(res, `/dashboard/providers?chatgpt_login=${encodeURIComponent(authorizeUrl)}`);
     } catch (error) {
+      if (url.searchParams.get("popup") === "1") return sendData(res, 502, { error: error.message });
       return redirect(res, `/dashboard/providers?error=${encodeURIComponent(error.message)}`);
     }
+  }
+  if (pathname === "/dashboard/providers/chatgpt/cancel" && method === "POST") {
+    closeChatgptLogins();
+    return redirect(res, "/dashboard/providers?notice=ChatGPT%20login%20cancelled.");
   }
   if (pathname === "/dashboard/providers/chatgpt/remove" && method === "POST") {
     const params = new URLSearchParams(rawBody || "");
@@ -420,6 +427,19 @@ function dashboardPage(db, events, res, host) {
 }
 
 function providersPage(db, config, res, url, host) {
+  const chatgptLogin = url.searchParams.get("chatgpt_login");
+  if (chatgptLogin) {
+    let callback = "http://localhost:1455/auth/callback";
+    try {
+      callback = new URL(chatgptLogin).searchParams.get("redirect_uri") || callback;
+    } catch { /* use the registered default */ }
+    const waiting = `<div class="top"><div><h1>Providers</h1><p>Model connections and quotas.</p></div></div>
+  <section class="panel chatgpt-wait" aria-label="ChatGPT login in progress"><div class="chatgpt-card-head"><div><h2>ChatGPT</h2><p>OAuth · Waiting for sign-in</p></div></div>
+  <div class="chatgpt-wait-row"><span class="badge waiting">Waiting</span><div><b>Finish signing in to OpenAI in the browser tab that just opened.</b><small>This page updates automatically. Local callback ${esc(callback)}.</small></div><form method="post" action="/dashboard/providers/chatgpt/cancel"><button class="mini">Cancel</button></form></div>
+  <p><a class="chatgpt-open-link" href="${esc(chatgptLogin)}" target="_blank" rel="noopener">Open login page</a></p>
+  <p class="chatgpt-risk">Uses a private ChatGPT endpoint. It may change or be blocked.</p></section>`;
+    return sendHtml(res, 200, page("Providers", waiting, { current: "/dashboard/providers", host, head: '<meta http-equiv="refresh" content="10">' }));
+  }
   const rows = listProviders(db);
   const quotaOn = quotaSettings(db).enabled;
   const details = Object.keys(PROVIDERS)
@@ -444,7 +464,7 @@ function providersPage(db, config, res, url, host) {
         .join("");
       const accounts = keyed
         ? `<table class="accounts"><caption>Accounts, tried in this order</caption><thead><tr><th>Label</th><th>Status</th><th>${oauth ? "Account" : "Quota"}</th><th></th></tr></thead><tbody>${accountRows || '<tr><td colspan="4">No accounts yet.</td></tr>'}</tbody></table>${oauth
-            ? `<form class="account-add" method="get" action="/dashboard/providers/chatgpt/connect"><label>Label<input name="label" required maxlength="40" placeholder="e.g. luna-main"></label><button class="primary">Connect ChatGPT</button></form>`
+            ? `<form class="account-add" data-chatgpt-connect method="get" action="/dashboard/providers/chatgpt/connect"><label>Label<input name="label" required maxlength="40" placeholder="e.g. luna-main"></label><button class="primary">Connect ChatGPT</button></form>`
             : `<form class="account-add" method="post" action="/dashboard/providers/key"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><label>Label<input name="label" required maxlength="40" placeholder="e.g. cmc2"></label><label>API key<input type="password" name="key" required placeholder="Paste key" autocomplete="new-password"></label><button class="primary">Add account</button></form>`}`
         : "";
       const enabledSet = enabledModels(db);

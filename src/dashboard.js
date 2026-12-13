@@ -444,6 +444,7 @@ function providersPage(db, config, res, url, host) {
   const rows = listProviders(db);
   const quotaOn = quotaSettings(db).enabled;
   const details = Object.keys(PROVIDERS)
+    .filter((id) => id !== "chatgpt")
     .map((id) => {
       const state = providerState(rows, id);
       const matching = rows.filter((row) => row.provider === id);
@@ -492,9 +493,13 @@ function providersPage(db, config, res, url, host) {
     .join("");
   const notice = url.searchParams.get("notice");
   const error = url.searchParams.get("error");
+  const oauthProvider = Object.keys(PROVIDERS).find((id) => id === "chatgpt");
+  const chatgpt = `<details class="oauth-provider"><summary class="row"><span><b>ChatGPT</b><small>OAuth</small></span><span>${providerState(rows, oauthProvider)}</span><span>—</span><span class="chev" aria-hidden="true">›</span></summary><div class="expand"><div class="chatgpt-card-head"><div><h2>ChatGPT</h2><p>OAuth · ${providerState(rows, oauthProvider)}</p></div></div>${rows.some((row) => row.provider === oauthProvider) ? `<p class="oauth-account-note">${rows.filter((row) => row.provider === oauthProvider).length} account${rows.filter((row) => row.provider === oauthProvider).length === 1 ? "" : "s"} connected</p>` : `<p class="oauth-empty">No accounts yet.</p>`}<form class="account-add" data-chatgpt-connect method="get" action="/dashboard/providers/chatgpt/connect"><label>Label<input name="label" required maxlength="40" placeholder="e.g. luna-main"></label><button class="primary">Connect ChatGPT</button></form><p class="chatgpt-risk">Uses a private ChatGPT endpoint. It may change or be blocked.</p></div></details>`;
+  const apiProviders = details;
   const body = `${top("Providers", "Model connections and quotas.", quotaOn ? `<button type="button" id="check-quota">Check quota</button>` : "")}
 
-  <h2 class="subhead">Provider limits &amp; balances</h2>${quotaSettingsForm(db)}${quotaGrid(db)}<h2 class="subhead">Connections</h2><div class="panel"><div class="row labels"><span>Provider</span><span>Status</span><span>Quota / balance</span></div>${details}</div>
+  ${chatgpt ? `<section class="providers-oauth"><h2 class="subhead">ChatGPT (OAuth)</h2><div class="provider-cards">${chatgpt}</div></section>` : ""}
+  <h2 class="subhead">Provider limits &amp; balances</h2>${quotaSettingsForm(db)}${quotaGrid(db)}<h2 class="subhead">API-key providers</h2><div class="provider-cards">${apiProviders}</div>
   <p class="foot">Secrets stay in ${esc(config.dataDir)}. Import connections once with <code>npm run import</code>.</p>`;
   const flash = notice ? { ok: true, message: notice } : error ? { ok: false, message: error } : null;
   return sendHtml(res, 200, page("Providers", body, { current: "/dashboard/providers", host, flash }));

@@ -224,7 +224,7 @@ async function testClick(event) {
   const out = button.parentElement.querySelector(".test-out");
   const params = new URLSearchParams({ kind: button.dataset.test, provider: button.dataset.provider });
   if (button.dataset.model) params.set("model", button.dataset.model);
-  const pick = button.closest(".expand")?.querySelector("[data-test-account]");
+  const pick = button.closest(".provider-card, .expand")?.querySelector("[data-test-account]");
   const account = button.dataset.account ?? pick?.value;
   if (account) params.set("account", account);
   button.disabled = true;

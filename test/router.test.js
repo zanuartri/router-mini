@@ -894,7 +894,9 @@ test("quota checks can be disabled, cached and given a fetch period", async () =
   assert.match(providersPage.text, /class="account-row"/);
   assert.match(providersPage.text, /class="models-head"/);
   assert.match(providersPage.text, /placeholder="Filter \d+ models"/);
-  assert.match(providersPage.text, /class="model-test"/);
+  assert.match(providersPage.text, /class="model-test" title="Test sends one short real request, a few tokens of credit\." data-test="model"/);
+  assert.match(providersPage.text, /title="Tick to show in Combo"/);
+  assert.match(providersPage.text, /class="models-form"[^>]*><input type="hidden" name="provider"/);
   assert.match(providersPage.text, /Add model by id \(not in the catalog yet\)/);
   assert.match(providersPage.text, /class="accounts-empty"/);
   assert.doesNotMatch(providersPage.text, /<table class="accounts"|Accounts, tried in this order/);

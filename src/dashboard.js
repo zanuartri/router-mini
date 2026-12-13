@@ -92,6 +92,7 @@ function page(title, body, { current, flash, head = "" } = {}) {
 }
 
 const top = (title, subtitle, aside = "") => `<div class="top"><div><h1>${title}</h1><p>${subtitle}</p></div>${aside}</div>`;
+const pageTop = (title, subtitle) => `<div class="top page-top"><h1>${title}</h1><p>${subtitle}</p></div>`;
 
 const QUOTA_MIN_SECONDS = 15;
 const QUOTA_MAX_SECONDS = 86_400;
@@ -502,7 +503,7 @@ function providersPage(db, config, res, url, host) {
   const error = url.searchParams.get("error");
   const chatgpt = Object.keys(PROVIDERS).includes("chatgpt") ? details.split('<details class="oauth-provider">')[1]?.split("</details>")[0] : "";
   const apiProviders = details.replace(chatgpt ? `<details class="oauth-provider">${chatgpt}</details>` : "", "");
-  const body = `${top("Providers", "Connect accounts and choose which models are available in Combo.", quotaOn ? `<button type="button" id="check-quota">Check quota</button>` : "")}
+  const body = `${pageTop("Providers", "Connect accounts and choose which models are available in Combo.")}
 
   ${chatgpt ? `<section class="providers-oauth"><h2 class="subhead">ChatGPT (OAuth)</h2><div class="provider-cards">${chatgpt}</div></section>` : ""}
   <h2 class="subhead">Provider limits &amp; balances</h2>${quotaSettingsForm(db)}${quotaGrid(db)}<h2 class="subhead">API-key providers</h2><div class="provider-cards">${apiProviders}</div>

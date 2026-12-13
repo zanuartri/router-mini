@@ -51,6 +51,21 @@ node src/cli.js providers remove deepseek
 
 Accepted provider ids: `commandcode`, `opencode-go`, `deepseek`, `openrouter`.
 
+### Multiple accounts per provider
+
+A provider can hold several API keys, each with a label. Accounts are tried in creation
+order (the Providers table is headed "Accounts, tried in this order"): the first
+available account serves the request, and only a quota/auth failure moves it to the
+next account. To use one specific account, pin it in the model id with `@label`,
+e.g. `cmc/deepseek/deepseek-v4-flash@cmc2`; a pinned account is the only one tried and
+an unknown label is an error. When all accounts are exhausted, normal combo fallback
+takes over.
+
+Cooldowns are partial: 429/402/403 park that model on that account, while 401 parks the
+whole account. 429/402 last 10 minutes, 401/403 last 60 minutes. They live only in
+memory and disappear on restart. With a single configured account, account cooldown is
+skipped and the error goes straight to combo fallback.
+
 Model ids keep the 9router aliases:
 
 | Prefix | Provider |
@@ -97,9 +112,14 @@ in Usage.
   non-loopback `Host` header, and rejects cross-origin writes and dashboard reads.
 - Pages: Dashboard (live route map over SSE), Playground, Providers (keys, quotas), Usage,
   Combo, API key. Sessions use an HttpOnly, SameSite=Strict cookie valid for 7 days.
+- Providers: add or remove labelled accounts; tick models to enable them (only enabled
+  models appear in the Combo picker); add a model by id with an optional name. **Test key** runs that account's quota/balance check. **Test** beside a model
+  sends one short real chat request (a few tokens of credit), optionally through a chosen
+  account; one test runs per provider at a time.
 - Playground sends one prompt as the signed-in dashboard user, so no API key is pasted. Pick
-  a model or combo (default `utama`), optionally set reasoning effort, and read the streamed
-  answer with the provider that answered, whether fallback happened, latency and tokens.
+  a model or combo (first combo, else first enabled model), optionally set reasoning
+  effort, and read the streamed answer with the provider that answered, whether fallback
+  happened, latency and tokens.
 - Balance and quota checks can be switched off, and their fetch period is configurable on
   the Providers page (default 60 seconds, minimum 15). Results are cached for that period,
   so page loads do not call provider APIs again; **Check quota** bypasses the cache.

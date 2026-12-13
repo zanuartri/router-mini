@@ -467,7 +467,7 @@ function renderProviderDetails(id, rows, quotaOn, db) {
           `<div class="mrow" data-model-search="${esc(`${model} ${label}`.toLowerCase())}" title="${esc(model)}"><input type="checkbox" name="model" value="${esc(model)}" aria-label="Enable ${esc(label)}" title="Tick to show in Combo"${enabledSet.has(`${id}|${model}`) ? " checked" : ""}><span class="mname">${esc(label)}${modelCooldownLeft(id, model) ? ` <small class="cool">cooldown ${Math.ceil(modelCooldownLeft(id, model) / 60000)}m</small>` : ""}</span><span class="test-cell"><button type="button" class="model-test" title="Test sends one short real request, a few tokens of credit." data-test="model" data-provider="${id}" data-model="${esc(model)}"${matching.length ? "" : " disabled"}>Test</button><span class="test-out" role="status"></span></span></div>`,
       )
       .join("");
-    const modelsSection = keyed
+    const modelsSection = keyed && (oauth || matching.length)
       ? `<form class="models-form" method="post" action="/dashboard/providers/models"><input type="hidden" name="provider" value="${id}"><div class="models-head"><b>Models</b><div class="models-tools">${accountPick}<input class="model-filter" type="search" placeholder="Filter ${modelCount} models" aria-label="Filter ${modelCount} models"><button class="models-save">Save enabled models</button></div></div><div class="mgrid">${modelRows}</div></form>${oauth ? '<p class="chatgpt-risk">Uses a private ChatGPT endpoint. It may change or be blocked.</p>' : ""}<form class="model-add" method="post" action="/dashboard/providers/models"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><input name="model" required maxlength="100" placeholder="Add model by id (not in the catalog yet), e.g. vendor/model-name"><input name="label" maxlength="60" placeholder="Name (optional)" aria-label="Name (optional)"><button class="primary">Add model</button></form>`
       : "";
     const anyActive = matching.some((row) => row.active);
@@ -477,10 +477,10 @@ function renderProviderDetails(id, rows, quotaOn, db) {
     const enabledCount = (MODEL_CATALOG[id] || []).filter(([model, , , , type]) => (type || "llm") === "llm" && enabledModels(db).has(`${id}|${model}`)).length;
     const totalModels = (MODEL_CATALOG[id] || []).filter((entry) => (entry[4] || "llm") === "llm").length;
     const subtitle = oauth ? `OAuth · ${matching.length} accounts · ${enabledCount} of ${totalModels} models enabled` : matching.length ? `API key · ${matching.length} accounts · ${enabledCount} of ${totalModels} models enabled` : "API key · No accounts yet";
-    const accountsContent = accounts;
+    const accountsContent = matching.length ? accounts : `<p class="accounts-empty">No account connected. Add an API key to load this provider's models and enable them for Combo.</p>`;
     const addForm = oauth ? "" : `<div class="account-form"${matching.length ? " hidden" : ""}><form class="account-add" method="post" action="/dashboard/providers/key"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><label>Label<input name="label" required maxlength="40" placeholder="e.g. cmc2"></label><label>API key<input type="password" name="key" required placeholder="Paste key" autocomplete="new-password"></label><button class="primary">Add account</button></form></div>`;
     const bodyQuota = `${quotaOn ? `<span data-quota="${id}" class="skeleton sk-inline" aria-label="Loading quota"></span>` : `<span data-quota="${id}">off</span>`}`;
-    const headerAdd = oauth ? "" : `<button class="pc-add" type="button" data-provider-add="${id}" aria-expanded="${matching.length ? "false" : "true"}">Add account</button>`;
+    const headerAdd = oauth ? "" : `<button class="pc-add" type="button" data-provider-add="${id}" aria-expanded="false">Add account</button>`;
     const header = `<header class="pc-head"><div class="pc-title"><b>${oauth ? "ChatGPT" : name}</b><small>${subtitle}</small></div>${headerAdd}${bodyQuota}</header>`;
     return `<section class="provider-card${oauth ? " oauth-provider" : " api-provider"}">${header}<div class="pc-body"><div class="expand-head"><small>Aliases: ${esc(PROVIDERS[id].aliases.join(", "))}</small>${toggle}</div>${accountsContent}${addForm}${modelsSection}</div></section>`;
 }

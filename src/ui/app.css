@@ -109,8 +109,8 @@ main{transition:margin-left .22s cubic-bezier(.4,0,.2,1)}
 nav a[aria-current]{background:var(--em);border-radius:8px}.sidebar-top #sidebar-toggle{border-radius:8px}.theme-control .exit{display:flex;align-items:center;gap:10px;min-height:42px;padding:6px 9px;border-radius:8px;width:100%}.sidebar-compact .theme-control .exit{width:40px;padding:0}.sidebar-compact .theme-control form{width:40px}
 .page-top{align-items:center;margin-bottom:28px}.page-top h1{font-size:20px;font-weight:700;letter-spacing:-.01em;line-height:1.3}.page-top p{margin:0;text-align:right}.page-top p:first-of-type{margin:0}.page-top+.providers-oauth{margin-top:0}@media(max-width:640px){.page-top{align-items:flex-start;flex-direction:column;gap:4px}.page-top p{text-align:left}}
 #chrome{overflow:hidden;transition:width .22s cubic-bezier(.4,0,.2,1)}main{transition:margin-left .22s cubic-bezier(.4,0,.2,1)}
-@media(min-width:641px){.sidebar-compact #chrome .brand{display:none}.sidebar-compact #chrome .sidebar-top{flex-direction:row;justify-content:center}.sidebar-compact #chrome #sidebar-toggle{margin:auto}.sidebar-compact nav a,.sidebar-compact .theme-control button,.sidebar-compact .theme-control .exit{width:40px;min-height:44px;justify-content:center;padding:0;gap:0}.sidebar-compact .theme-control .nav-label{display:none}.sidebar-compact .theme-control form{width:40px}}
-@media(max-width:640px){.sidebar-compact #chrome .brand{display:none}.sidebar-compact nav{display:grid}.sidebar-compact #chrome{width:62px}.sidebar-compact main{margin-left:62px}.sidebar-compact .theme-control .exit{width:48px;justify-content:center;padding:0}.sidebar-compact .theme-control form{width:48px}}
+@media(min-width:641px){body.sidebar-compact{--sidebar:62px!important}.sidebar-compact #chrome .brand{display:none}.sidebar-compact #chrome .sidebar-top{flex-direction:row;justify-content:center}.sidebar-compact #chrome #sidebar-toggle{margin:auto}.sidebar-compact nav a,.sidebar-compact .theme-control button,.sidebar-compact .theme-control .exit{width:40px;min-height:44px;justify-content:center;padding:0;gap:0}.sidebar-compact .theme-control .nav-label{display:none}.sidebar-compact .theme-control form{width:40px}}
+@media(max-width:640px){#chrome{width:62px!important}.sidebar-compact #chrome .brand{display:none}.sidebar-compact nav{display:grid}.sidebar-compact #chrome{width:62px}.sidebar-compact main{margin-left:62px}.sidebar-compact .theme-control .exit{width:48px;justify-content:center;padding:0}.sidebar-compact .theme-control form{width:48px}}
 
 /* dashboard v2 */
 :root:not([data-theme=soft]){--bg:#F5F5F3;--rail:#ECECEA;--surface:#FFFFFF;--line:#C4C4BE;--row-line:#E4E4DE;--grid:#D8D8D2;--em:#E5E5E1;--active:#9B5915;--warn:#8A5200;--ink:#191919;--muted:#585852;--placeholder:#8A8A84;--ok:#2F6B45;--error:#A32E1F;--track:#D8D8D2;--meter:#191919;--glow:#9B591555;--radius:10px;--shadow:none}
@@ -170,6 +170,7 @@ main{padding:22px 32px 46px}
 /* dashboard v2 shell: sidebar metrics from the approved mockup */
 body{--sidebar:200px}body.sidebar-compact{--sidebar:62px}
 #chrome{padding:16px 10px 12px;gap:22px}
+#chrome .bar{display:flex;flex-direction:column;flex:1;min-height:0;gap:22px}
 .sidebar-top{display:flex;flex-direction:row;align-items:center;justify-content:space-between;width:100%;height:auto;gap:8px}
 .sidebar-top .brand{position:static;display:flex;align-items:center;gap:8px;width:auto;height:auto;max-width:none;overflow:visible;padding-left:4px}
 .sidebar-top .brand .mark{width:26px;height:26px;flex:none}
@@ -177,7 +178,7 @@ body{--sidebar:200px}body.sidebar-compact{--sidebar:62px}
 .sidebar-top #sidebar-toggle{position:static;transform:none;width:36px;height:38px;min-height:30px;padding:0;border:0;border-radius:8px;display:grid;place-items:center;background:transparent}
 nav a,.theme-control button,.theme-control a{min-height:44px;padding:0 8px;gap:7px}
 .nav-icon{width:18px;height:18px;flex:none;text-align:center}
-.theme-control{display:flex;justify-content:space-between;align-items:center;gap:2px;border-top:1px solid var(--line);padding-top:8px;margin-top:auto}
+.theme-control{display:flex;justify-content:space-between;align-items:center;gap:2px;border-top:1px solid var(--line);padding-top:8px;margin-top:auto}#chrome .theme-control{flex-direction:column;align-items:stretch;gap:4px}#chrome .theme-control form{width:100%}#chrome .theme-control .exit{width:100%}
 .theme-control form{margin:0;display:flex}
 .theme-control button{width:auto;justify-content:flex-start;padding:0 8px;gap:7px;background:transparent;text-align:left}
 .theme-control form button{min-height:44px}

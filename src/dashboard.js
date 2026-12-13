@@ -5,6 +5,7 @@ import { MODEL_CATALOG, PROVIDERS, parseModelRef } from "./catalog.js";
 import { allQuotas } from "./usage.js";
 import { API_KEY_PROVIDERS, removeProviderApiKey, setProviderApiKey } from "./providerAdmin.js";
 import { errorPayload } from "./errors.js";
+import { cooldownLeft } from "./credentials.js";
 import { sameOrigin } from "./net.js";
 import { handleChat } from "./handlers/chat.js";
 import { clientSeenRecently } from "./events.js";
@@ -280,8 +281,10 @@ export async function handleDashboard({ db, config, events }, req, res, url, met
   if (pathname === "/dashboard/providers/toggle" && method === "POST") {
     const params = new URLSearchParams(rawBody || "");
     const id = params.get("id");
+    const provider = params.get("provider");
     quotaCache.delete(db);
     if (id) setProviderActive(db, id, params.get("active") === "1");
+    if (provider) for (const row of listProviders(db).filter((row) => row.provider === provider)) setProviderActive(db, row.id, params.get("active") === "1");
     return redirect(res, "/dashboard/providers");
   }
   if (pathname === "/dashboard/usage") return usagePage(db, res, host);
@@ -360,22 +363,24 @@ function providersPage(db, config, res, url, host) {
       const matching = rows.filter((row) => row.provider === id);
       const name = esc(providerName(id));
       const keyed = API_KEY_PROVIDERS.includes(id);
-      const keyForm = keyed
-        ? `<form method="post" action="/dashboard/providers/key"><input type="hidden" name="provider" value="${id}"><input type="password" name="key" required aria-label="API key ${name}" placeholder="New API key" autocomplete="new-password"><button class="primary">${matching.length ? "Replace key" : "Add key"}</button></form>`
-        : "";
-      const accounts = keyed
-        ? `<p>Accounts (tried in this order): ${matching.length ? matching.map((row) => `<form method="post" action="/dashboard/providers/key" data-confirm="Remove account ${esc(row.name)}" style="display:inline"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="remove"><input type="hidden" name="label" value="${esc(row.name)}"><b>${esc(row.name)}</b> <button class="danger">Remove</button></form>`).join(" ") : "none"}</p><form method="post" action="/dashboard/providers/key"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><input name="label" required maxlength="40" aria-label="Account label ${name}" placeholder="Label, e.g. cmc2"><input type="password" name="key" required aria-label="New account API key ${name}" placeholder="API key" autocomplete="new-password"><button class="primary">Add account</button></form>`
-        : "";
-      const actions = [
-        ...matching.map(
+      const wait = (row) => {
+        const min = Math.ceil(cooldownLeft(row) / 60000);
+        return !row.active ? "Disabled" : min ? `Cooldown · ${min} min` : "Active";
+      };
+      const accountRows = matching
+        .map(
           (row) =>
-            `<form method="post" action="/dashboard/providers/toggle"><input type="hidden" name="id" value="${esc(row.id)}"><input type="hidden" name="active" value="${row.active ? "0" : "1"}"><button>${row.active ? "Disable" : "Enable"}</button></form>`,
-        ),
-        keyed && matching.length
-          ? `<form method="post" action="/dashboard/providers/key" data-confirm="Remove ${name} key"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="remove"><button class="danger">Remove key</button></form>`
-          : "",
-      ].join("");
-      return `<details><summary class="row"><span><b>${name}</b><small>${id} · ${(MODEL_CATALOG[id] || []).length} models</small></span><span class="${state === "Connected" ? "ok" : ""}">${state}</span>${quotaOn ? `<span data-quota="${id}" class="skeleton sk-inline" aria-label="Loading quota"></span>` : `<span data-quota="${id}">off</span>`}<span class="chev" aria-hidden="true">›</span></summary><div class="expand"><p>Aliases: ${esc(PROVIDERS[id].aliases.join(", "))}</p>${accounts}${keyForm}<div class="actions">${actions}</div></div></details>`;
+            `<tr><td>${esc(row.name)}</td><td>${wait(row)}</td><td><form method="post" action="/dashboard/providers/key" data-confirm="Remove account ${esc(row.name)}"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="remove"><input type="hidden" name="label" value="${esc(row.name)}"><button class="danger">Remove</button></form></td></tr>`,
+        )
+        .join("");
+      const accounts = keyed
+        ? `<table class="accounts"><caption>Accounts, tried in this order</caption><thead><tr><th>Label</th><th>Status</th><th></th></tr></thead><tbody>${accountRows || '<tr><td colspan="3">No accounts yet.</td></tr>'}</tbody></table><form class="account-add" method="post" action="/dashboard/providers/key"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><label>Label<input name="label" required maxlength="40" placeholder="e.g. cmc2"></label><label>API key<input type="password" name="key" required placeholder="Paste key" autocomplete="new-password"></label><button class="primary">Add account</button></form>`
+        : "";
+      const anyActive = matching.some((row) => row.active);
+      const toggle = matching.length
+        ? `<form method="post" action="/dashboard/providers/toggle"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="active" value="${anyActive ? "0" : "1"}"><button>${anyActive ? "Disable provider" : "Enable provider"}</button></form>`
+        : "";
+      return `<details><summary class="row"><span><b>${name}</b><small>${id} · ${(MODEL_CATALOG[id] || []).length} models</small></span><span class="${state === "Connected" ? "ok" : ""}">${state}</span>${quotaOn ? `<span data-quota="${id}" class="skeleton sk-inline" aria-label="Loading quota"></span>` : `<span data-quota="${id}">off</span>`}<span class="chev" aria-hidden="true">›</span></summary><div class="expand"><div class="expand-head"><small>Aliases: ${esc(PROVIDERS[id].aliases.join(", "))}</small>${toggle}</div>${accounts}</div></details>`;
     })
     .join("");
   const notice = url.searchParams.get("notice");

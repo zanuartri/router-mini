@@ -362,7 +362,7 @@ test("dashboard adds, lists (no keys) and removes labelled accounts", async () =
   await form("provider=openrouter&key=or-replaced");
   assert.deepEqual(names(), ["or", "or2"]);
   const page = await call("/dashboard/providers", { key: null, headers: { Cookie: cookie } });
-  assert.ok(page.text.includes("<b>or2</b>"));
+  assert.ok(page.text.includes("<td>or2</td>"));
   assert.ok(!page.text.includes("or-extra-secret") && !page.text.includes("or-replaced"));
   await form("provider=openrouter&action=remove&label=or2");
   assert.deepEqual(names(), ["or"]);
@@ -447,7 +447,7 @@ test("provider API keys can be added from a file and via dashboard, replaced and
   assert.equal(saved.response.status, 303);
   const page = await call("/dashboard/providers", { key: null, headers: { Cookie: cookie } });
   assert.equal(page.response.status, 200);
-  assert.match(page.text, /Replace key/);
+  assert.match(page.text, /Add account/);
   assert.ok(!page.text.includes("ds-key-dashboard"));
 
   const chat = await call("/v1/chat/completions", {

@@ -12,6 +12,10 @@ export function markCooldown(row, status) {
   return Boolean(ms);
 }
 
+export function cooldownLeft(row) {
+  return Math.max(0, (cooldowns.get(row.id) || 0) - Date.now());
+}
+
 export function resetCooldowns() {
   cooldowns.clear();
 }

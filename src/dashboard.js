@@ -448,14 +448,15 @@ function renderProviderDetails(id, rows, quotaOn, db) {
       if (!row.active) return row.data?.needsReconnect ? "Reconnect" : "Disabled";
       return min ? `Cooldown · ${min} min` : "Active";
     };
+    const modelCount = (MODEL_CATALOG[id] || []).filter((entry) => (entry[4] || "llm") === "llm").length;
     const accountRows = matching
       .map(
         (row) =>
-          `<div class="account-row"><b class="account-label">${oauth ? "" : "@"}${esc(row.name)}</b><span class="account-status ${wait(row) === "Active" ? "active" : wait(row).startsWith("Cooldown") ? "cooldown" : wait(row) === "Disabled" ? "disabled" : "reconnect"}">${wait(row)}</span><span data-account-quota="${id}|${esc(row.name)}" class="quota-cell">${oauth ? esc(row.data?.email || "OAuth") : quotaOn ? "…" : ""}</span><div class="account-actions">${oauth ? "" : `<button type="button" class="mini" data-test="key" data-provider="${id}" data-account="${esc(row.name)}">Test key</button><span class="test-out" role="status"></span>`}<form method="post" action="${oauth ? "/dashboard/providers/chatgpt/remove" : "/dashboard/providers/key"}" data-confirm="Remove account ${esc(row.name)}"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="remove"><input type="hidden" name="label" value="${esc(row.name)}"><button class="danger mini">Remove</button></form></div></div>`,
+          `<div class="account-row"><b class="account-label">${oauth ? "" : "@"}${esc(row.name)}</b><span class="account-status ${wait(row) === "Active" ? "active" : wait(row).startsWith("Cooldown") ? "cooldown" : wait(row) === "Disabled" ? "disabled" : "reconnect"}">${wait(row)}</span><span data-account-quota="${id}|${esc(row.name)}" class="quota-cell">${oauth ? "" : quotaOn ? "…" : ""}</span><div class="account-actions">${oauth ? "" : `<button type="button" class="mini" data-test="key" data-provider="${id}" data-account="${esc(row.name)}">Test key</button><span class="test-out" role="status"></span>`}<form method="post" action="${oauth ? "/dashboard/providers/chatgpt/remove" : "/dashboard/providers/key"}" data-confirm="Remove account ${esc(row.name)}"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="remove"><input type="hidden" name="label" value="${esc(row.name)}"><button class="danger mini">Remove</button></form></div></div>`,
       )
       .join("");
     const accounts = keyed
-      ? `<div class="account-list">${accountRows || '<p class="accounts-empty">No accounts yet.</p>'}</div>${oauth ? `<form class="account-add" data-chatgpt-connect method="get" action="/dashboard/providers/chatgpt/connect"><label>Label<input name="label" required maxlength="40" placeholder="e.g. luna-main"></label><button class="primary">Connect ChatGPT</button></form>` : ""}`
+      ? `<div class="account-list">${accountRows || '<p class="accounts-empty">No accounts yet.</p>'}</div>${oauth ? `<form class="account-add" data-chatgpt-connect method="get" action="/dashboard/providers/chatgpt/connect"><label>Label</label><input name="label" required maxlength="40" placeholder="e.g. luna-main"><button class="primary">Connect ChatGPT</button></form>` : ""}`
       : "";
     const enabledSet = enabledModels(db);
     const accountPick = matching.length > 1 ? `<label title="Choose account for model tests">Test with <select data-test-account aria-label="Test with account"><option value="">Any account</option>${matching.map((row) => `<option value="${esc(row.name)}">${esc(row.name)}</option>`).join("")}</select></label>` : "";
@@ -466,9 +467,8 @@ function renderProviderDetails(id, rows, quotaOn, db) {
           `<div class="mrow" data-model-search="${esc(`${model} ${label}`.toLowerCase())}" title="${esc(model)}"><input type="checkbox" name="model" value="${esc(model)}" aria-label="Enable ${esc(label)}" title="Tick to show in Combo"${enabledSet.has(`${id}|${model}`) ? " checked" : ""}><span class="mname">${esc(label)}${modelCooldownLeft(id, model) ? ` <small class="cool">cooldown ${Math.ceil(modelCooldownLeft(id, model) / 60000)}m</small>` : ""}</span><span class="test-cell"><button type="button" class="model-test" title="Test sends one short real request, a few tokens of credit." data-test="model" data-provider="${id}" data-model="${esc(model)}"${matching.length ? "" : " disabled"}>Test</button><span class="test-out" role="status"></span></span></div>`,
       )
       .join("");
-    const modelCount = modelRows.length;
     const modelsSection = keyed
-      ? `<form class="models-form" method="post" action="/dashboard/providers/models"><input type="hidden" name="provider" value="${id}"><div class="models-head"><b>Models</b>${accountPick}<input class="model-filter" type="search" placeholder="Filter ${modelCount} models" aria-label="Filter ${modelCount} models"><button class="models-save">Save enabled models</button></div><div class="mgrid">${modelRows}</div></form><form class="model-add" method="post" action="/dashboard/providers/models"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><input name="model" required maxlength="100" placeholder="Add model by id (not in the catalog yet), e.g. vendor/model-name"><input name="label" maxlength="60" placeholder="Name (optional)" aria-label="Name (optional)"><button class="primary">Add model</button></form>`
+      ? `<form class="models-form" method="post" action="/dashboard/providers/models"><input type="hidden" name="provider" value="${id}"><div class="models-head"><b>Models</b><div class="models-tools">${accountPick}<input class="model-filter" type="search" placeholder="Filter ${modelCount} models" aria-label="Filter ${modelCount} models"><button class="models-save">Save enabled models</button></div></div><div class="mgrid">${modelRows}</div></form>${oauth ? '<p class="chatgpt-risk">Uses a private ChatGPT endpoint. It may change or be blocked.</p>' : ""}<form class="model-add" method="post" action="/dashboard/providers/models"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><input name="model" required maxlength="100" placeholder="Add model by id (not in the catalog yet), e.g. vendor/model-name"><input name="label" maxlength="60" placeholder="Name (optional)" aria-label="Name (optional)"><button class="primary">Add model</button></form>`
       : "";
     const anyActive = matching.some((row) => row.active);
     const toggle = matching.length
@@ -509,7 +509,7 @@ export function providersPage(db, config, res, url, host) {
   const error = url.searchParams.get("error");
   const body = `${pageTop("Providers", "Connect accounts and choose which models are available in Combo.")}
 
-  ${chatgpt ? `<section class="providers-oauth"><h2 class="subhead">ChatGPT (OAuth)</h2><div class="provider-cards">${chatgpt}</div></section>` : ""}
+  ${chatgpt ? `<section class="providers-oauth"><h2 class="chatgpt-section-label">ChatGPT</h2><div class="provider-cards">${chatgpt}</div></section>` : ""}
   <h2 class="subhead providers-heading">Provider limits &amp; balances</h2>${quotaSettingsForm(db)}${quotaGrid(db)}<h2 class="subhead providers-heading">API-key providers</h2><div class="provider-cards">${apiProviders}</div>
   <p class="foot">Secrets stay in ${esc(config.dataDir)}. Import connections once with <code>npm run import</code>.</p>`;
   const flash = notice ? { ok: true, message: notice } : error ? { ok: false, message: error } : null;

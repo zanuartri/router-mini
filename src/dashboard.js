@@ -458,6 +458,20 @@ const PLAYGROUND_EFFORT = [
   ["high", "High"],
 ];
 
+function defaultPlaygroundModel(db) {
+  const combos = listCombos(db);
+  if (combos.length) return combos[0].name;
+  const enabled = enabledModels(db);
+  for (const [id, provider] of Object.entries(PROVIDERS)) {
+    const alias = provider.aliases.at(-1) || id;
+    const model = (MODEL_CATALOG[id] || []).find(
+      (entry) => (entry[4] || "llm") === "llm" && enabled.has(`${id}|${entry[0]}`),
+    );
+    if (model) return `${alias}/${model[0]}`;
+  }
+  return "";
+}
+
 function playgroundModelOptions(db) {
   const combos = listCombos(db).map((combo) => combo.name);
   const models = Object.entries(PROVIDERS)
@@ -467,11 +481,12 @@ function playgroundModelOptions(db) {
         .filter((entry) => (entry[4] || "llm") === "llm")
         .map(([model, name]) => ({ value: `${alias}/${model}`, label: `${name} · ${model}`, group: provider.name }));
     });
-  const values = [...combos, ...models.map((model) => model.value)];
-  const preferred = values.includes("utama") ? "utama" : values[0] || "";
+  const preferred = defaultPlaygroundModel(db);
   const option = (value, label) =>
     `<option value="${esc(value)}"${value === preferred ? " selected" : ""}>${esc(label)}</option>`;
-  const groups = [];
+  const groups = preferred
+    ? []
+    : [`<option value="" disabled selected>No model configured — add a key and enable a model in Providers</option>`];
   if (combos.length) groups.push(`<optgroup label="Combos">${combos.map((name) => option(name, name)).join("")}</optgroup>`);
   for (const [group, list] of Map.groupBy(models, (model) => model.group)) {
     groups.push(`<optgroup label="${esc(group)}">${list.map((model) => option(model.value, model.label)).join("")}</optgroup>`);
@@ -506,7 +521,8 @@ async function playgroundChat(ctx, req, res, rawBody) {
   const prompt = typeof input.prompt === "string" ? input.prompt.trim() : "";
   if (!prompt) return sendData(res, 400, errorPayload(400, "Prompt is required"));
   if (prompt.length > 20_000) return sendData(res, 400, errorPayload(400, "Prompt is too long (20000 characters max)"));
-  const model = typeof input.model === "string" && input.model.trim() ? input.model.trim() : "utama";
+  const model = typeof input.model === "string" && input.model.trim() ? input.model.trim() : defaultPlaygroundModel(ctx.db);
+  if (!model) return sendData(res, 400, errorPayload(400, "No model configured: add a key and enable a model in Providers"));
   const effort = ["low", "medium", "high"].includes(input.effort) ? input.effort : "";
   const body = {
     model,

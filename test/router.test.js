@@ -650,7 +650,8 @@ test("playground streams through the dashboard session and reports routing detai
   const cookie = await dashboardCookie();
   const page = await call("/dashboard/playground", { key: null, headers: { Cookie: cookie } });
   assert.equal(page.response.status, 200);
-  assert.match(page.text, /<option value="utama" selected>/);
+  assert.match(page.text, /<option value="fallback-test" selected>/);
+  assert.doesNotMatch(page.text, /<option value="utama" selected>/);
   assert.doesNotMatch(page.text, /type="password"/);
 
   assert.equal((await call("/dashboard/playground/chat", { method: "POST", key: null, body: { prompt: "hi" } })).response.status, 401);
@@ -700,6 +701,32 @@ test("playground streams through the dashboard session and reports routing detai
   assert.equal(fallbackMeta.provider, "commandcode");
   assert.deepEqual([fallbackMeta.attempt, fallbackMeta.attempts, fallbackMeta.fallback], [2, 2, true]);
   assert.equal(requests.filter((r) => r.url === "/alpha/generate").at(-1).body.params.model, "deepseek/deepseek-v4-flash");
+});
+
+test("playground default uses the first combo, then an enabled model, then explains an empty setup", async () => {
+  const cookie = await dashboardCookie();
+  const combos = router.db.prepare("SELECT id, name, models, created_at, updated_at FROM combos").all();
+  const enabled = router.db.prepare("SELECT value FROM meta WHERE key = 'enabled_models'").get()?.value;
+  router.db.prepare("DELETE FROM combos").run();
+  try {
+    const noCombo = await call("/dashboard/playground", { key: null, headers: { Cookie: cookie } });
+    assert.match(noCombo.text, /<option value="cmc\/deepseek\/deepseek-v4-flash" selected>/);
+    router.db.prepare("DELETE FROM meta WHERE key = 'enabled_models'").run();
+    const empty = await call("/dashboard/playground", { key: null, headers: { Cookie: cookie } });
+    assert.match(empty.text, /No model configured/);
+    const chat = await call("/dashboard/playground/chat", {
+      method: "POST",
+      key: null,
+      body: { prompt: "hi" },
+      headers: { Origin: router.url, Cookie: cookie },
+    });
+    assert.equal(chat.response.status, 400, chat.text);
+    assert.match(chat.text, /No model configured/);
+  } finally {
+    const restoreCombo = router.db.prepare("INSERT INTO combos(id, name, models, created_at, updated_at) VALUES(?, ?, ?, ?, ?)");
+    for (const row of combos) restoreCombo.run(row.id, row.name, row.models, row.created_at, row.updated_at);
+    if (enabled !== undefined) router.db.prepare("INSERT INTO meta(key, value) VALUES('enabled_models', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(enabled);
+  }
 });
 
 test("routes parse with an optional @account; old routes keep meaning any account", () => {

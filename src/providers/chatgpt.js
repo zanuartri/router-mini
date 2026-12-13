@@ -433,21 +433,43 @@ function newState() {
   return { id: null, content: "", tools: [], usage: null };
 }
 
-function upsertTool(state, item) {
+// Responses events name one function call by several ids: output_item.added carries id (fc_...) and call_id (call_...),
+// while argument events only carry item_id (the fc_... id) and output_index. Match on any of them.
+function toolIds(item) {
+  return [item.call_id, item.id, item.item_id].filter(Boolean);
+}
+
+function findTool(state, event) {
+  const ids = [event.item_id, event.call_id].filter(Boolean);
+  if (ids.length) {
+    const hit = state.tools.find((entry) => ids.some((id) => entry._ids.has(id)));
+    if (hit) return hit;
+  }
+  if (Number.isInteger(event.output_index)) {
+    const hit = state.tools.find((entry) => entry._outputIndex === event.output_index);
+    if (hit) return hit;
+  }
+  return state.tools.at(-1);
+}
+
+function upsertTool(state, item, outputIndex) {
   if (!item || item.type !== "function_call") return null;
-  const key = item.call_id || item.item_id || item.id;
-  let tool = state.tools.find((entry) => entry._key === key && entry._key != null);
+  const ids = toolIds(item);
+  let tool = state.tools.find((entry) => ids.some((id) => entry._ids.has(id)));
   if (!tool) {
     tool = {
-      _key: key || `call_${state.tools.length + 1}`,
+      _ids: new Set(ids),
+      _outputIndex: Number.isInteger(outputIndex) ? outputIndex : null,
+      _sent: 0,
       id: item.call_id || item.id || `call_${state.tools.length + 1}`,
       type: "function",
       function: { name: item.name || item.function?.name || "tool", arguments: argumentText(item.arguments) },
     };
     state.tools.push(tool);
   } else {
+    for (const id of ids) tool._ids.add(id);
     if (item.name || item.function?.name) tool.function.name = item.name || item.function.name;
-    if (item.arguments != null) tool.function.arguments = argumentText(item.arguments);
+    if (item.arguments != null && argumentText(item.arguments)) tool.function.arguments = argumentText(item.arguments);
   }
   return tool;
 }
@@ -459,11 +481,15 @@ function applyEvent(state, event) {
   if (event.type === "response.output_text.delta") state.content += String(event.delta ?? "");
   if (event.type === "response.output_text.done" && event.text != null) state.content = String(event.text);
   if (event.type === "response.output_item.added" || event.type === "response.output_item.done") {
-    upsertTool(state, event.item);
+    upsertTool(state, event.item, event.output_index);
   }
   if (event.type === "response.function_call_arguments.delta") {
-    const tool = state.tools.find((entry) => entry._key === (event.item_id || event.call_id)) || state.tools.at(-1);
+    const tool = findTool(state, event);
     if (tool) tool.function.arguments += String(event.delta ?? "");
+  }
+  if (event.type === "response.function_call_arguments.done" && event.arguments != null) {
+    const tool = findTool(state, event);
+    if (tool) tool.function.arguments = argumentText(event.arguments);
   }
   if (event.type === "response.completed" || event.type === "response.done") {
     state.usage = mapUsage(event.response?.usage || event.usage);
@@ -524,13 +550,22 @@ export async function relayChatGPTStream(response, res, model, onUsage, onDone) 
         });
       }
       if (event.type === "response.function_call_arguments.delta" && event.delta) {
-        const index = state.tools.findIndex((entry) => entry._key === (event.item_id || event.call_id));
-        if (index >= 0) chunk(res, { tool_calls: [{ index, function: { arguments: String(event.delta) } }], model });
+        const tool = findTool(state, event);
+        const index = tool ? state.tools.indexOf(tool) : -1;
+        if (index >= 0) {
+          chunk(res, { tool_calls: [{ index, function: { arguments: String(event.delta) } }], model });
+          tool._sent += String(event.delta).length;
+        }
       }
     }
   } finally {
     onUsage?.(state.usage);
   }
+  // Arguments that never streamed as deltas (only .done / output_item.done carried them) go out now, so a call is never empty.
+  state.tools.forEach((tool, index) => {
+    const rest = tool.function.arguments.slice(tool._sent);
+    if (rest) chunk(res, { tool_calls: [{ index, function: { arguments: rest } }], model });
+  });
   chunk(
     res,
     { finish_reason: state.tools.length ? "tool_calls" : "stop", model },

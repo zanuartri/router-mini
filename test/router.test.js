@@ -391,8 +391,9 @@ test("dashboard adds, lists (no keys) and removes labelled accounts", async () =
   assert.deepEqual(names(), ["or", "or2"]);
   await form("provider=openrouter&key=or-replaced");
   assert.deepEqual(names(), ["or", "or2"]);
+  router.db.prepare("UPDATE providers SET data = ? WHERE name = 'or' ").run(JSON.stringify({ apiKey: "or-key" }));
   const page = await call("/dashboard/providers", { key: null, headers: { Cookie: cookie } });
-  assert.ok(page.text.includes("<td>or2</td>"));
+  assert.ok(page.text.includes("<b class=\"account-label\">@or2</b>"));
   assert.ok(!page.text.includes("or-extra-secret") && !page.text.includes("or-replaced"));
   await form("provider=openrouter&action=remove&label=or2");
   assert.deepEqual(names(), ["or"]);
@@ -890,6 +891,9 @@ test("quota checks can be disabled, cached and given a fetch period", async () =
   assert.doesNotMatch(providersPage.text, /id="check-quota"/);
   assert.match(providersPage.text, /name="enabled" value="1">/);
   assert.match(providersPage.text, /data-quota="deepseek">off</);
+  assert.match(providersPage.text, /class="account-row"/);
+  assert.match(providersPage.text, /class="accounts-empty"/);
+  assert.doesNotMatch(providersPage.text, /<table class="accounts"|Accounts, tried in this order/);
 
   await save("enabled=1&interval=5&back=/dashboard/providers");
   const clamped = await call("/dashboard/quotas", { key: null, headers: { Cookie: cookie } });

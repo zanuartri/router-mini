@@ -439,10 +439,10 @@ function dashboardPage(db, events, res, host) {
 // One provider as the legacy <details> block. Kept as a function so the page can place ChatGPT and the API-key providers separately.
 function renderProviderDetails(id, rows, quotaOn, db) {
     const matching = rows.filter((row) => row.provider === id);
-    const name = esc(providerName(id));
     const oauth = id === "chatgpt";
+    const name = esc(providerName(id));
     const keyed = API_KEY_PROVIDERS.includes(id) || oauth;
-    const limitLeft = (row) => Math.max(0, cooldownLeft(row), ...Object.values(row.data?.modelCooldowns || {}).map(Number));
+    const limitLeft = (row) => Math.max(cooldownLeft(row), ...Object.values(row.data?.modelCooldowns || {}).map(Number));
     const wait = (row) => {
       const min = Math.ceil(limitLeft(row) / 60000);
       if (!row.active) return row.data?.needsReconnect ? "Reconnect" : "Disabled";
@@ -451,13 +451,11 @@ function renderProviderDetails(id, rows, quotaOn, db) {
     const accountRows = matching
       .map(
         (row) =>
-          `<tr><td>${esc(row.name)}</td><td>${wait(row)}</td><td data-account-quota="${id}|${esc(row.name)}" class="quota-cell">${oauth ? esc(row.data?.email || "OAuth") : quotaOn ? "…" : "off"}</td><td class="acts">${oauth ? "" : `<button type="button" class="mini" data-test="key" data-provider="${id}" data-account="${esc(row.name)}">Test key</button><span class="test-out" role="status"></span>`}<form method="post" action="${oauth ? "/dashboard/providers/chatgpt/remove" : "/dashboard/providers/key"}" data-confirm="Remove account ${esc(row.name)}"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="remove"><input type="hidden" name="label" value="${esc(row.name)}"><button class="danger mini">Remove</button></form></td></tr>`,
+          `<div class="account-row"><b class="account-label">${oauth ? "" : "@"}${esc(row.name)}</b><span class="account-status ${wait(row) === "Active" ? "active" : wait(row).startsWith("Cooldown") ? "cooldown" : wait(row) === "Disabled" ? "disabled" : "reconnect"}">${wait(row)}</span><span data-account-quota="${id}|${esc(row.name)}" class="quota-cell">${oauth ? esc(row.data?.email || "OAuth") : quotaOn ? "…" : ""}</span><div class="account-actions">${oauth ? "" : `<button type="button" class="mini" data-test="key" data-provider="${id}" data-account="${esc(row.name)}">Test key</button><span class="test-out" role="status"></span>`}<form method="post" action="${oauth ? "/dashboard/providers/chatgpt/remove" : "/dashboard/providers/key"}" data-confirm="Remove account ${esc(row.name)}"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="remove"><input type="hidden" name="label" value="${esc(row.name)}"><button class="danger mini">Remove</button></form></div></div>`,
       )
       .join("");
     const accounts = keyed
-      ? `<table class="accounts"><caption>Accounts, tried in this order</caption><thead><tr><th>Label</th><th>Status</th><th>${oauth ? "Account" : "Quota"}</th><th></th></tr></thead><tbody>${accountRows || '<tr><td colspan="4">No accounts yet.</td></tr>'}</tbody></table>${oauth
-          ? `<form class="account-add" data-chatgpt-connect method="get" action="/dashboard/providers/chatgpt/connect"><label>Label<input name="label" required maxlength="40" placeholder="e.g. luna-main"></label><button class="primary">Connect ChatGPT</button></form>`
-          : `<form class="account-add" method="post" action="/dashboard/providers/key"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><label>Label<input name="label" required maxlength="40" placeholder="e.g. cmc2"></label><label>API key<input type="password" name="key" required placeholder="Paste key" autocomplete="new-password"></label><button class="primary">Add account</button></form>`}`
+      ? `<div class="account-list">${accountRows || '<p class="accounts-empty">No accounts yet.</p>'}</div>${oauth ? `<form class="account-add" data-chatgpt-connect method="get" action="/dashboard/providers/chatgpt/connect"><label>Label<input name="label" required maxlength="40" placeholder="e.g. luna-main"></label><button class="primary">Connect ChatGPT</button></form>` : ""}`
       : "";
     const enabledSet = enabledModels(db);
     const accountPick =
@@ -481,12 +479,11 @@ function renderProviderDetails(id, rows, quotaOn, db) {
     const enabledCount = (MODEL_CATALOG[id] || []).filter(([model, , , , type]) => (type || "llm") === "llm" && enabledModels(db).has(`${id}|${model}`)).length;
     const totalModels = (MODEL_CATALOG[id] || []).filter((entry) => (entry[4] || "llm") === "llm").length;
     const subtitle = oauth ? `OAuth · ${matching.length} accounts · ${enabledCount} of ${totalModels} models enabled` : matching.length ? `API key · ${matching.length} accounts · ${enabledCount} of ${totalModels} models enabled` : "API key · No accounts yet";
-    const accountForm = oauth ? "" : `<form class="account-add" method="post" action="/dashboard/providers/key"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><label>Label<input name="label" required maxlength="40" placeholder="e.g. cmc2"></label><label>API key<input type="password" name="key" required placeholder="Paste key" autocomplete="new-password"></label><button class="primary">Add account</button></form>`;
-    const accountsContent = oauth ? accounts : accounts.slice(0, accounts.indexOf('<form class="account-add"'));
-    const addForm = accountForm ? `<div class="account-form"${matching.length ? " hidden" : ""}>${accountForm}</div>` : "";
+    const accountsContent = accounts;
+    const addForm = oauth ? "" : `<div class="account-form"${matching.length ? " hidden" : ""}><form class="account-add" method="post" action="/dashboard/providers/key"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><label>Label<input name="label" required maxlength="40" placeholder="e.g. cmc2"></label><label>API key<input type="password" name="key" required placeholder="Paste key" autocomplete="new-password"></label><button class="primary">Add account</button></form></div>`;
     const bodyQuota = `${quotaOn ? `<span data-quota="${id}" class="skeleton sk-inline" aria-label="Loading quota"></span>` : `<span data-quota="${id}">off</span>`}`;
     const headerAdd = oauth ? "" : `<button class="pc-add" type="button" data-provider-add="${id}" aria-expanded="${matching.length ? "false" : "true"}">Add account</button>`;
-    const header = `<header class="pc-head"><div class="pc-title"><b>${name}</b><small>${subtitle}</small></div>${headerAdd}${bodyQuota}</header>`;
+    const header = `<header class="pc-head"><div class="pc-title"><b>${oauth ? "ChatGPT" : name}</b><small>${subtitle}</small></div>${headerAdd}${bodyQuota}</header>`;
     return `<section class="provider-card${oauth ? " oauth-provider" : " api-provider"}">${header}<div class="pc-body"><div class="expand-head"><small>Aliases: ${esc(PROVIDERS[id].aliases.join(", "))}</small>${toggle}</div>${accountsContent}${addForm}${modelsSection}</div></section>`;
 }
 

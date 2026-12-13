@@ -8,7 +8,7 @@ import { quotaForAccount } from "./usage.js";
 import { errorPayload } from "./errors.js";
 import { cooldownLeft, modelCooldownLeft } from "./credentials.js";
 import { sameOrigin } from "./net.js";
-import { closeChatgptLogins, startChatgptLogin } from "./oauth/chatgpt.js";
+import { closeChatgptLogins, dashboardReturnOrigin, startChatgptLogin } from "./oauth/chatgpt.js";
 import { handleChat, testModel } from "./handlers/chat.js";
 import { clientSeenRecently } from "./events.js";
 
@@ -219,7 +219,7 @@ export async function handleDashboard({ db, config, events }, req, res, url, met
     if (method === "POST") {
       const password = new URLSearchParams(rawBody || "").get("password") || "";
       if (!isValidPassword(db, password)) return sendHtml(res, 401, loginPage(db, "Wrong password."));
-      res.setHeader("Set-Cookie", `rm_session=${encodeURIComponent(signSession(db))}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800`);
+      res.setHeader("Set-Cookie", `rm_session=${encodeURIComponent(signSession(db))}; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800`);
       return redirect(res, "/dashboard");
     }
     if (session) return redirect(res, "/dashboard");
@@ -256,7 +256,7 @@ export async function handleDashboard({ db, config, events }, req, res, url, met
   }
 
   if (pathname === "/dashboard/logout" && method === "POST") {
-    res.setHeader("Set-Cookie", "rm_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0");
+    res.setHeader("Set-Cookie", "rm_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
     return redirect(res, "/dashboard/login");
   }
 
@@ -269,6 +269,7 @@ export async function handleDashboard({ db, config, events }, req, res, url, met
       const authorizeUrl = await startChatgptLogin(db, config, {
         label: url.searchParams.get("label"),
         appPort: req.socket.localPort,
+        dashboardOrigin: dashboardReturnOrigin(req, req.socket.localPort),
         launchBrowser: url.searchParams.get("popup") !== "1",
       });
       if (url.searchParams.get("popup") === "1") return sendData(res, 200, { authorizeUrl });

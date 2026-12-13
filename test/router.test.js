@@ -10,7 +10,7 @@ import { createConfig } from "../src/config.js";
 import { startRouter } from "../src/app.js";
 import { createApiKey, hashKey } from "../src/auth.js";
 import { openDb, setCombo, upsertProvider } from "../src/db.js";
-import { resetCooldowns, withAccounts } from "../src/credentials.js";
+import { markModelCooldown, modelCooldownLeft, resetCooldowns, withAccounts } from "../src/credentials.js";
 import { UpstreamError } from "../src/errors.js";
 import { clientLabel } from "../src/events.js";
 import { getQuota } from "../src/usage.js";
@@ -910,4 +910,13 @@ test("a plain 429 parks only that model on the account; a plan-limit 429 parks t
     router.db.prepare("UPDATE providers SET active = 1 WHERE name = 'cc'").run();
     resetCooldowns();
   }
+});
+
+test("a seat pinned to one account does not park the same model pinned to another account", async () => {
+  resetCooldowns();
+  markModelCooldown("commandcode", "m", 429, "acc-a");
+  assert.ok(modelCooldownLeft("commandcode", "m", "acc-a") > 0);
+  assert.equal(modelCooldownLeft("commandcode", "m", "acc-b"), 0);
+  assert.equal(modelCooldownLeft("commandcode", "m"), 0);
+  resetCooldowns();
 });

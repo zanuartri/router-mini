@@ -28,13 +28,14 @@ export function cooldownLeft(row) {
 const modelCooldowns = new Map();
 const MODEL_COOLDOWN_MS = { 429: 600e3, 402: 600e3, 500: 120e3, 502: 120e3, 503: 120e3, 504: 120e3 };
 
-export function markModelCooldown(provider, model, status) {
+// A seat pinned to an account (@label) is parked on its own, so the same model on another account stays usable.
+export function markModelCooldown(provider, model, status, account = null) {
   const ms = MODEL_COOLDOWN_MS[status];
-  if (ms) modelCooldowns.set(provider + "|" + model, Date.now() + ms);
+  if (ms) modelCooldowns.set(provider + "|" + model + "|" + (account || ""), Date.now() + ms);
 }
 
-export function modelCooldownLeft(provider, model) {
-  return Math.max(0, (modelCooldowns.get(provider + "|" + model) || 0) - Date.now());
+export function modelCooldownLeft(provider, model, account = null) {
+  return Math.max(0, (modelCooldowns.get(provider + "|" + model + "|" + (account || "")) || 0) - Date.now());
 }
 
 export function resetCooldowns() {

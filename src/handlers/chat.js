@@ -128,7 +128,7 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
       continue;
     }
     // combos skip a seat that just failed with a limit or server error, but never the last seat
-    if (combo && i < attempts.length - 1 && modelCooldownLeft(parsed.provider, parsed.model)) continue;
+    if (combo && i < attempts.length - 1 && modelCooldownLeft(parsed.provider, parsed.model, parsed.account)) continue;
     const started = Date.now();
     track("provider", parsed.provider, null, parsed.model);
     try {
@@ -253,7 +253,7 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
     } catch (error) {
       lastError = error;
       curAccount = label(parsed.provider, error?.account) ?? curAccount;
-      if (combo) markModelCooldown(parsed.provider, parsed.model, error.status || 502);
+      if (combo) markModelCooldown(parsed.provider, parsed.model, error.status || 502, parsed.account);
       logAttempt(db, { account: curAccount,
         provider: parsed.provider,
         model: parsed.model,

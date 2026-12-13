@@ -38,7 +38,7 @@ Open <http://127.0.0.1:20129/dashboard> and sign in with the default password `1
 
 The SQLite database and all secrets live outside the repository, in
 `%LOCALAPPDATA%\router-mini` on Windows and `~/router-mini` elsewhere.
-Set `ROUTER_MINI_DATA_DIR` to move it.
+Set `ROUTER_MINI_DATA_DIR` to move it. Set `ROUTER_MINI_PORT` to change the listen port (default `20129`; invalid values are rejected).
 
 Provider API keys can be added from the **Providers** page, or from a single-line file
 (the key is never accepted as a command-line argument):

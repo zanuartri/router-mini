@@ -172,6 +172,23 @@ async function dashboardCookie() {
   return (response.headers.get("set-cookie") || "").split(";")[0];
 }
 
+test("ROUTER_MINI_PORT overrides the default port and rejects bad values", async () => {
+  assert.equal(createConfig({}).port, 20129);
+  assert.equal(createConfig({ ROUTER_MINI_PORT: "  " }).port, 20129);
+  assert.equal(createConfig({ ROUTER_MINI_PORT: "23456" }).port, 23456);
+  for (const value of ["abc", "0", "-1", "70000", "12.5"]) {
+    assert.throws(() => createConfig({ ROUTER_MINI_PORT: value }), /Invalid ROUTER_MINI_PORT/);
+  }
+  const instance = await startRouter({
+    config: createConfig({ ROUTER_MINI_DATA_DIR: tempDir, ROUTER_MINI_PORT: "23457" }),
+  });
+  try {
+    assert.equal(instance.port, 23457);
+  } finally {
+    await instance.close();
+  }
+});
+
 test("API and dashboard require credentials", async () => {
   assert.equal((await call("/v1/models", { key: null })).response.status, 401);
   assert.equal((await call("/v1/models", { key: "sk-wrong" })).response.status, 401);

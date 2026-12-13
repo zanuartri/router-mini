@@ -134,18 +134,20 @@ function addProviderKey() {
   const key = readKeyFile(keyFile);
   const config = createConfig();
   const db = openDb(config.dbPath);
-  setProviderApiKey(db, provider, key);
+  const label = typeof arg("label") === "string" ? arg("label") : undefined;
+  setProviderApiKey(db, provider, key, label);
   db.close();
-  console.log(`saved ${provider} key from ${keyFile}`);
+  console.log(`saved ${provider}${label ? ` [${label}]` : ""} key from ${keyFile}`);
 }
 
 function removeProviderKey() {
   const provider = process.argv[4];
   const config = createConfig();
   const db = openDb(config.dbPath);
-  removeProviderApiKey(db, provider);
+  const label = typeof arg("label") === "string" ? arg("label") : undefined;
+  removeProviderApiKey(db, provider, label);
   db.close();
-  console.log(`removed ${provider} key`);
+  console.log(`removed ${provider}${label ? ` [${label}]` : ""} key`);
 }
 
 // Read from stdin, never argv, so the password stays out of shell history.
@@ -184,8 +186,9 @@ try {
   node src/cli.js password
   node src/cli.js combos
   node src/cli.js quota <provider>
-  node src/cli.js providers add <provider> --key-file <path>
-  node src/cli.js providers remove <provider>
+  node src/cli.js providers add <provider> --key-file <path> [--label <name>]
+  node src/cli.js providers remove <provider> [--label <name>]
+  (--label adds/removes one extra account; accounts are tried in the order added)
 
 API-key providers: ${API_KEY_PROVIDERS.join(", ")}`);
     process.exitCode = 1;

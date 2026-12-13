@@ -10,6 +10,7 @@ import { createConfig } from "../src/config.js";
 import { startRouter } from "../src/app.js";
 import { createApiKey, hashKey } from "../src/auth.js";
 import { openDb, setCombo, upsertProvider } from "../src/db.js";
+import { resetCooldowns } from "../src/credentials.js";
 import { clientLabel } from "../src/events.js";
 
 const requests = [];
@@ -79,6 +80,7 @@ before(async () => {
     requests.push({ url: req.url, headers: req.headers, body });
 
     if (req.url === "/alpha/generate") {
+      if (req.headers.authorization?.includes("limited-key")) return json(res, 429, { error: { message: "weekly limit" } });
       return ndjson(res, commandCodeEvents);
     }
     if (req.url === "/go/openai/v1/chat/completions") {
@@ -315,6 +317,32 @@ test("combo falls back on error and quota", async () => {
   });
   assert.equal(quota.response.status, 200);
   assert.equal(quota.json.choices[0].message.content, "Hi there");
+});
+
+test("a limited account is cooled down and the next account of the same provider serves the request", async () => {
+  // "cc" is parked; "a-limited" answers 429 in the fake upstream, "b-ok" works
+  router.db.prepare("UPDATE providers SET active = 0 WHERE name = 'cc'").run();
+  upsertProvider(router.db, "commandcode", "apiKey", { apiKey: "limited-key" }, "a-limited");
+  upsertProvider(router.db, "commandcode", "apiKey", { apiKey: "b-ok-key" }, "b-ok");
+  resetCooldowns();
+  try {
+    const before = requests.length;
+    for (let n = 0; n < 2; n++) {
+      const res = await call("/v1/chat/completions", {
+        method: "POST",
+        body: { model: "cmc/deepseek/deepseek-v4-flash", messages: [{ role: "user", content: "hi" }] },
+      });
+      assert.equal(res.response.status, 200, res.text);
+      assert.equal(res.json.choices[0].message.content, "Hi there");
+    }
+    const auths = requests.slice(before).filter((r) => r.url === "/alpha/generate").map((r) => r.headers.authorization);
+    // request 1: a-limited (429) then b-ok; request 2: a-limited is cooling down, goes straight to b-ok
+    assert.deepEqual(auths.map((a) => a.includes("b-ok-key")), [false, true, true]);
+  } finally {
+    router.db.prepare("DELETE FROM providers WHERE name IN ('a-limited', 'b-ok')").run();
+    router.db.prepare("UPDATE providers SET active = 1 WHERE name = 'cc'").run();
+    resetCooldowns();
+  }
 });
 
 test("DeepSeek, OpenRouter and embeddings pass through", async () => {

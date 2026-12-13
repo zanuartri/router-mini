@@ -5,7 +5,7 @@ import {
   streamCommandCode,
 } from "../providers/commandcode.js";
 import { buildOpenAIUpstream } from "../providers/openai.js";
-import { ensureCredential } from "../credentials.js";
+import { withAccounts } from "../credentials.js";
 import { getCombo, recordUsage } from "../db.js";
 import { parseModelRef } from "../catalog.js";
 import { shouldFallback, UpstreamError, errorPayload, readUpstreamError } from "../errors.js";
@@ -48,27 +48,29 @@ function logAttempt(db, { provider, model, endpoint, status, httpStatus, usage, 
 }
 
 async function attemptCommandCode({ db, config, provider, model, body, stream }) {
-  const row = await ensureCredential(db, provider);
-  const built = buildCommandCodeRequest(model, body, row.data);
-  const response = await fetchUpstream(`${config.upstream.commandcode.replace(/\/+$/, "")}/alpha/generate`, {
-    method: "POST",
-    headers: commandCodeHeaders(built.apiKey, built.request.threadId, "text/event-stream"),
-    body: JSON.stringify(built.request),
+  return withAccounts(db, provider, async (row) => {
+    const built = buildCommandCodeRequest(model, body, row.data);
+    const response = await fetchUpstream(`${config.upstream.commandcode.replace(/\/+$/, "")}/alpha/generate`, {
+      method: "POST",
+      headers: commandCodeHeaders(built.apiKey, built.request.threadId, "text/event-stream"),
+      body: JSON.stringify(built.request),
+    });
+    if (!response.ok) throw await readUpstreamError(response, provider);
+    return { response, kind: "commandcode", row };
   });
-  if (!response.ok) throw await readUpstreamError(response, provider);
-  return { response, kind: "commandcode", row };
 }
 
 async function attemptOpenAI({ db, config, provider, model, body }) {
-  const row = await ensureCredential(db, provider);
-  const built = buildOpenAIUpstream(provider, model, body, row, config);
-  const response = await fetchUpstream(built.url, {
-    method: "POST",
-    headers: built.headers,
-    body: JSON.stringify(built.body),
+  return withAccounts(db, provider, async (row) => {
+    const built = buildOpenAIUpstream(provider, model, body, row, config);
+    const response = await fetchUpstream(built.url, {
+      method: "POST",
+      headers: built.headers,
+      body: JSON.stringify(built.body),
+    });
+    if (!response.ok) throw await readUpstreamError(response, provider);
+    return { response, kind: "openai", row };
   });
-  if (!response.ok) throw await readUpstreamError(response, provider);
-  return { response, kind: "openai", row };
 }
 
 function normalizedBody(body, stream) {

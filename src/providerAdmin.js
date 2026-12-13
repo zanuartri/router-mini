@@ -9,12 +9,15 @@ export function assertApiKeyProvider(provider) {
   }
 }
 
-export function setProviderApiKey(db, provider, apiKey) {
+// With a label: add/replace just that account, keep the others. Without: single-account behaviour (replace all).
+export function setProviderApiKey(db, provider, apiKey, label) {
   assertApiKeyProvider(provider);
   const key = String(apiKey ?? "").trim();
   if (!key) throw new Error("API key is empty");
   if (/[\r\n]/.test(key)) throw new Error("API key must be a single line");
 
+  const name = String(label ?? "").trim();
+  if (name) return upsertProvider(db, provider, "apiKey", { apiKey: key }, name);
   const rows = getProvider(db, provider, { activeOnly: false });
   if (rows.length) {
     updateProviderData(db, rows[0].id, { apiKey: key });
@@ -25,9 +28,9 @@ export function setProviderApiKey(db, provider, apiKey) {
   return upsertProvider(db, provider, "apiKey", { apiKey: key }, provider);
 }
 
-export function removeProviderApiKey(db, provider) {
+export function removeProviderApiKey(db, provider, label) {
   assertApiKeyProvider(provider);
-  for (const row of getProvider(db, provider, { activeOnly: false })) deleteProvider(db, row.id);
+  for (const row of getProvider(db, provider, { activeOnly: false })) if (!label || row.name === label) deleteProvider(db, row.id);
 }
 
 export function readKeyFile(file) {

@@ -108,7 +108,7 @@ function hydrateProvider(row) {
 
 export function getProvider(db, provider, { activeOnly = true } = {}) {
   const rows = db
-    .prepare(`SELECT id, provider, name, auth_type, data, active, created_at, updated_at FROM providers WHERE provider = ?${activeOnly ? " AND active = 1" : ""} ORDER BY created_at`)
+    .prepare(`SELECT id, provider, name, auth_type, data, active, created_at, updated_at FROM providers WHERE provider = ?${activeOnly ? " AND active = 1" : ""} ORDER BY created_at, rowid`)
     .all(provider);
   return rows.map(hydrateProvider);
 }

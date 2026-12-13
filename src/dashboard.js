@@ -373,7 +373,7 @@ function dashboardPage(db, events, res, host) {
     .map((id) => journeyNode(id, id === "other" ? "client" : id, "Idle"))
     .join("");
   const providers = Object.keys(PROVIDERS)
-    .map((id) => journeyNode(id, esc(providerName(id)), providerState(rows, id)))
+    .map((id) => journeyNode(id, esc(providerName(id)), providerState(rows, id), providerState(rows, id) === "Connected" ? " conn" : ""))
     .join("");
   const activity = recentUsage(db, 7)
     .map((row) => {

@@ -211,3 +211,15 @@ nav a,.theme-control button,.theme-control a{min-height:44px;padding:0 8px;gap:7
 .mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:0 14px;max-height:260px;overflow:auto;border:1px solid var(--line,#d9d9d4);border-radius:8px;padding:2px 8px}.mrow{display:flex;align-items:center;gap:8px;padding:3px 0;border-bottom:1px solid var(--line,#e6e6e1);font-size:13px}.mrow input{margin:0}.mrow .mname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mrow .test-cell{display:flex;align-items:center;gap:6px}
 .models-foot{display:flex;align-items:center;gap:12px;margin-top:8px}.models-foot .primary{min-height:30px}.models-foot .note{color:var(--muted)}
 .expand .model-add{display:flex;flex-wrap:nowrap;gap:6px;align-items:end;margin-top:10px}.model-add label{display:grid;gap:2px;font-size:12px;color:var(--muted);font-weight:650;flex:1 1 0;min-width:0;margin:0}.model-add input{margin:0;min-height:30px;padding:4px 8px}.model-add button{min-height:30px;white-space:nowrap}
+/* route map: success / limit / failure colours (the theme's own --ok and --error are monochrome, so the map has its own) */
+:root{--rm-ok:#1d7a4a;--rm-limit:#c2650a;--rm-bad:#c4352f}
+[data-theme=dark]{--rm-ok:#6fcf97;--rm-limit:#f0a550;--rm-bad:#ff8a80}
+.journey-node{--st:var(--line)}
+.journey-node[data-state=active]{--st:var(--active)}.journey-node[data-state=ok]{--st:var(--rm-ok)}.journey-node[data-state=limited]{--st:var(--rm-limit)}.journey-node[data-state=failed]{--st:var(--rm-bad)}
+.journey-node[data-state]:not([data-state=""]){border-color:var(--st);box-shadow:0 0 0 1px var(--st)}
+.journey-node[data-state]:not([data-state=""]):not(.hub){background:color-mix(in srgb,var(--st) 13%,var(--surface))}
+.route-edge.ok,.route-flow.ok{stroke:var(--rm-ok);stroke-width:2.3}.route-edge.limited,.route-flow.limited{stroke:var(--rm-limit)}.route-edge.failed,.route-flow.failed{stroke:var(--rm-bad)}
+.journey-node small.good{color:var(--rm-ok)}.journey-node small.warning{color:var(--rm-limit)}.journey-node small.error{color:var(--rm-bad)}
+.journey-node[data-state=ok]:not(.hub) small,.journey-node[data-state=limited]:not(.hub) small,.journey-node[data-state=failed]:not(.hub) small{font-weight:700}
+#route-state.good,.activity li>span.good{color:var(--rm-ok)}#route-state.warning{color:var(--rm-limit)}#route-state.error,.activity li>span.error{color:var(--rm-bad)}
+.journey-node.conn[data-state=""]:not(.hub) b::before,.journey-node.conn:not([data-state]):not(.hub) b::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--rm-ok);margin-right:6px;vertical-align:middle}

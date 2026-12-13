@@ -479,7 +479,7 @@ function attemptText(event) {
 
 // Union of everything in flight (or just finished), per edge. Each client edge sees only its own requests.
 function routeState(requests) {
-  const rank = { active: 1, limited: 2, failed: 3 };
+  const rank = { active: 1, ok: 1, limited: 2, failed: 3 };
   const state = {};
   const paint = (name, status, moving, reverse) => {
     const edge = (state[name] ||= { status: "", moving: false, reverse: false });
@@ -487,7 +487,7 @@ function routeState(requests) {
     if (moving) Object.assign(edge, { moving, reverse });
   };
   for (const request of requests) {
-    paint(request.client, request.failed ? "failed" : "active", !request.failed, request.done);
+    paint(request.client, request.failed ? "failed" : request.done ? "ok" : "active", !request.failed, request.done);
     for (const [provider, info] of request.providers) paint(provider, info.status, info.moving, info.reverse);
   }
   return state;
@@ -573,8 +573,12 @@ function routeMap() {
       base.setAttribute("class", "route-edge " + status);
       flow.setAttribute("class", "route-flow " + status + (moving ? " moving" : "") + (reverse ? " reverse" : ""));
       nodes[name].classList.toggle("routing-active", moving);
+      nodes[name].dataset.state = status;
     }
     nodes.router.classList.toggle("routing-active", busy);
+    // the hub takes the worst outcome among the requests still on the map
+    const states = [...live.values()].map((request) => (request.failed ? "failed" : request.done ? "ok" : "active"));
+    nodes.router.dataset.state = ["failed", "active", "ok"].find((s) => states.includes(s)) || "";
   }
 
   const output = document.getElementById("route-state");
@@ -628,7 +632,7 @@ function routeMap() {
       request.done = true;
       request.failed = !ok;
       if (event.provider) {
-        request.providers.set(event.provider, { status: ok ? "active" : "failed", moving: ok, reverse: true });
+        request.providers.set(event.provider, { status: ok ? "ok" : "failed", moving: ok, reverse: true });
         label(nodes[event.provider], ok ? "200 OK" : `${event.status} Error`, ok ? "good" : "error");
       }
       const title = ok ? (request.path.length ? "Fallback success" : "Success") : "Request failed";

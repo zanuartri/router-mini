@@ -409,7 +409,7 @@ function providersPage(db, config, res, url, host) {
       const accountRows = matching
         .map(
           (row) =>
-            `<tr><td>${esc(row.name)}</td><td>${wait(row)} <button type="button" data-test="key" data-provider="${id}" data-account="${esc(row.name)}">Test key</button><span class="test-out" role="status"></span></td><td data-account-quota="${id}|${esc(row.name)}" class="quota-cell">${quotaOn ? "…" : "off"}</td><td><form method="post" action="/dashboard/providers/key" data-confirm="Remove account ${esc(row.name)}"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="remove"><input type="hidden" name="label" value="${esc(row.name)}"><button class="danger">Remove</button></form></td></tr>`,
+            `<tr><td>${esc(row.name)}</td><td>${wait(row)}</td><td data-account-quota="${id}|${esc(row.name)}" class="quota-cell">${quotaOn ? "…" : "off"}</td><td class="acts"><button type="button" class="mini" data-test="key" data-provider="${id}" data-account="${esc(row.name)}">Test key</button><span class="test-out" role="status"></span><form method="post" action="/dashboard/providers/key" data-confirm="Remove account ${esc(row.name)}"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="remove"><input type="hidden" name="label" value="${esc(row.name)}"><button class="danger mini">Remove</button></form></td></tr>`,
         )
         .join("");
       const accounts = keyed
@@ -418,17 +418,17 @@ function providersPage(db, config, res, url, host) {
       const enabledSet = enabledModels(db);
       const accountPick =
         matching.length > 1
-          ? `<label>Test with account <select data-test-account><option value="">Any account (router order)</option>${matching.map((row) => `<option value="${esc(row.name)}">${esc(row.name)}</option>`).join("")}</select></label>`
+          ? `<label>Test with <select data-test-account aria-label="Test with account"><option value="">Any account</option>${matching.map((row) => `<option value="${esc(row.name)}">${esc(row.name)}</option>`).join("")}</select></label>`
           : "";
       const modelRows = (MODEL_CATALOG[id] || [])
         .filter((entry) => (entry[4] || "llm") === "llm")
         .map(
           ([model, label]) =>
-            `<tr><td><input type="checkbox" name="model" value="${esc(model)}" aria-label="Enable ${esc(label)}"${enabledSet.has(`${id}|${model}`) ? " checked" : ""}></td><td>${esc(label)} <small>${esc(model)}</small></td><td class="test-cell"><button type="button" data-test="model" data-provider="${id}" data-model="${esc(model)}"${matching.length ? "" : " disabled"}>Test</button><span class="test-out" role="status"></span></td></tr>`,
+            `<div class="mrow" title="${esc(model)}"><input type="checkbox" name="model" value="${esc(model)}" aria-label="Enable ${esc(label)}"${enabledSet.has(`${id}|${model}`) ? " checked" : ""}><span class="mname">${esc(label)}</span><span class="test-cell"><button type="button" class="mini" data-test="model" data-provider="${id}" data-model="${esc(model)}"${matching.length ? "" : " disabled"}>Test</button><span class="test-out" role="status"></span></span></div>`,
         )
         .join("");
       const modelsSection = keyed
-        ? `<form class="models-form" method="post" action="/dashboard/providers/models"><input type="hidden" name="provider" value="${id}">${accountPick}<table class="accounts models"><caption>Models · tick the ones that should appear in Combo</caption><thead><tr><th>On</th><th>Model</th><th>Test</th></tr></thead><tbody>${modelRows}</tbody></table><small class="note">Test sends one short real request, a few tokens of credit.</small><button class="primary">Save enabled models</button></form>`
+        ? `<form class="models-form" method="post" action="/dashboard/providers/models"><input type="hidden" name="provider" value="${id}"><div class="models-head"><b>Models</b><small>Tick to show in Combo</small>${accountPick}</div><div class="mgrid">${modelRows}</div><div class="models-foot"><button class="primary">Save enabled models</button><small class="note">Test sends one short real request, a few tokens of credit.</small></div></form>`
         : "";
       const anyActive = matching.some((row) => row.active);
       const toggle = matching.length

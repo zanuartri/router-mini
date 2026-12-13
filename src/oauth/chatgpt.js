@@ -154,7 +154,8 @@ export async function startChatgptLogin(db, config, { label, appPort, dashboardO
   timer.unref?.();
   sessions.set(state, { server, timer, verifier, state, redirectUri, port, label: name, appPort, dashboardOrigin: dashboardOrigin || `http://127.0.0.1:${appPort || 20129}` });
   const authorizeUrl = buildAuthorizeUrl(config, { state, challenge: challengeFor(verifier), redirectUri });
-  if (launchBrowser) openBrowser(authorizeUrl);
+  // Only the real OpenAI login page ever opens a browser; mock/QA upstreams (127.0.0.1:port) must not spam the owner's tabs.
+  if (launchBrowser && new URL(authorizeUrl).origin === "https://auth.openai.com") openBrowser(authorizeUrl);
   return authorizeUrl;
 }
 

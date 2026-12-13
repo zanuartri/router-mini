@@ -18,11 +18,22 @@ function resetTime(value) {
   return Number.isNaN(time.getTime()) ? null : time.toISOString();
 }
 
+// One result per provider; with several accounts the top level is the first healthy one and
+// "accounts" lists every account (label + its own result) so one bad key cannot hide the others.
 export async function getQuota(db, config, provider) {
-  const row = getProvider(db, provider)[0];
-  if (!row) {
+  const rows = getProvider(db, provider);
+  if (!rows.length) {
     return { provider, ok: false, message: "No credentials configured." };
   }
+  const results = await Promise.all(rows.map((row) => quotaForAccount(config, provider, row)));
+  const main = { ...(results.find((result) => result.ok) || results[0]) };
+  if (rows.length > 1) {
+    main.accounts = results.map((result, i) => ({ label: rows[i].name, ok: result.ok, plan: result.plan, message: result.message, quotas: result.quotas }));
+  }
+  return main;
+}
+
+async function quotaForAccount(config, provider, row) {
   try {
     if (provider === "commandcode") return await commandCodeQuota(config, row);
     if (provider === "opencode-go") return await openCodeGoQuota(config, row);

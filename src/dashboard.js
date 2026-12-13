@@ -370,11 +370,11 @@ function providersPage(db, config, res, url, host) {
       const accountRows = matching
         .map(
           (row) =>
-            `<tr><td>${esc(row.name)}</td><td>${wait(row)}</td><td><form method="post" action="/dashboard/providers/key" data-confirm="Remove account ${esc(row.name)}"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="remove"><input type="hidden" name="label" value="${esc(row.name)}"><button class="danger">Remove</button></form></td></tr>`,
+            `<tr><td>${esc(row.name)}</td><td>${wait(row)}</td><td data-account-quota="${id}|${esc(row.name)}" class="quota-cell">${quotaOn ? "…" : "off"}</td><td><form method="post" action="/dashboard/providers/key" data-confirm="Remove account ${esc(row.name)}"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="remove"><input type="hidden" name="label" value="${esc(row.name)}"><button class="danger">Remove</button></form></td></tr>`,
         )
         .join("");
       const accounts = keyed
-        ? `<table class="accounts"><caption>Accounts, tried in this order</caption><thead><tr><th>Label</th><th>Status</th><th></th></tr></thead><tbody>${accountRows || '<tr><td colspan="3">No accounts yet.</td></tr>'}</tbody></table><form class="account-add" method="post" action="/dashboard/providers/key"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><label>Label<input name="label" required maxlength="40" placeholder="e.g. cmc2"></label><label>API key<input type="password" name="key" required placeholder="Paste key" autocomplete="new-password"></label><button class="primary">Add account</button></form>`
+        ? `<table class="accounts"><caption>Accounts, tried in this order</caption><thead><tr><th>Label</th><th>Status</th><th>Quota</th><th></th></tr></thead><tbody>${accountRows || '<tr><td colspan="4">No accounts yet.</td></tr>'}</tbody></table><form class="account-add" method="post" action="/dashboard/providers/key"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><label>Label<input name="label" required maxlength="40" placeholder="e.g. cmc2"></label><label>API key<input type="password" name="key" required placeholder="Paste key" autocomplete="new-password"></label><button class="primary">Add account</button></form>`
         : "";
       const anyActive = matching.some((row) => row.active);
       const toggle = matching.length

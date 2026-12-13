@@ -114,7 +114,7 @@ async function loadQuotas(refresh) {
   const result = document.getElementById("result");
   const button = document.getElementById("check-quota");
   const grids = [...document.querySelectorAll(".quota-grid")];
-  const cells = [...document.querySelectorAll("[data-quota]")];
+  const cells = [...document.querySelectorAll("[data-quota],[data-account-quota]")];
   clearTimeout(quotaTimer);
   if (refresh) result.textContent = "Checking balances…";
   button?.setAttribute("disabled", "");
@@ -165,6 +165,20 @@ async function loadQuotas(refresh) {
     const time = at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" });
     return `Resets ${day} · ${time} UTC`;
   };
+  // One short line per account: balance (or fullest window) plus window usage, or the failure message.
+  const accountLine = (account) => {
+    if (!account.ok) return `${account.label} · ${account.message || "Unavailable"}`;
+    const list = account.quotas || [];
+    const first = list[0];
+    if (!first) return `${account.label} · No quota data.`;
+    const windows = list.filter((item) => !item.isBalance);
+    const parts = [quotaText(first), ...windows.map((item) => `${item.name} ${amount(item.used)}/${amount(item.total)}`)];
+    return `${account.label} · ${parts.join(", ")}`;
+  };
+  const withAccounts = (node, quota) => {
+    for (const account of quota.accounts || []) node.append(el("small", { className: "quota-account", textContent: accountLine(account) }));
+    return node;
+  };
   const card = (quota) => {
     const list = quota.ok ? quota.quotas || [] : [];
     const balance = list[0]?.isBalance ? list[0] : null;
@@ -176,7 +190,7 @@ async function loadQuotas(refresh) {
     node.append(el("small", { textContent: `${value ? kindOf(value) : "Quota"} · ${status}` }));
     if (!value) {
       node.append(el("strong", { textContent: "Unavailable" }), el("span", { className: "meter-slot" }), el("small", { textContent: quota.message || "No quota data." }));
-      return node;
+      return withAccounts(node, quota);
     }
     node.append(el("strong", { textContent: quotaText(value) }));
     if (window && window.total > 0) {
@@ -188,14 +202,26 @@ async function loadQuotas(refresh) {
       ? windows.map((item) => `${item.name} ${amount(item.used)}/${amount(item.total)}`).join(" · ") || resetText(balance.resetAt)
       : resetText(value.resetAt);
     if (note) node.append(el("small", { textContent: note }));
-    return node;
+    return withAccounts(node, quota);
   };
   for (const grid of grids) {
     grid.removeAttribute("aria-busy");
     grid.replaceChildren(...quotas.map(card));
   }
   for (const cell of cells) {
+    if (cell.dataset.accountQuota) {
+      const [provider, label] = cell.dataset.accountQuota.split("|");
+      const quota = quotas.find((item) => item.provider === provider);
+      const account = quota?.accounts?.find((item) => item.label === label) || (quota && !quota.accounts ? { label, ...quota } : null);
+      cell.textContent = account ? accountLine(account).slice(label.length + 3) : "unavailable";
+      continue;
+    }
     const quota = quotas.find((item) => item.provider === cell.dataset.quota);
+    if (quota?.accounts) {
+      cell.className = "";
+      cell.textContent = `${quota.accounts.length} accounts`;
+      continue;
+    }
     // A balance comes first; for windowed limits show the fullest one, which is what blocks requests.
     let q = quota?.ok ? quota.quotas?.[0] : null;
     if (q && !q.isBalance) q = quota.quotas.reduce((a, b) => (b.used / b.total > a.used / a.total ? b : a));

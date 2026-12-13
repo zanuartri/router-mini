@@ -12,6 +12,7 @@ import { createApiKey, hashKey } from "../src/auth.js";
 import { openDb, setCombo, upsertProvider } from "../src/db.js";
 import { resetCooldowns } from "../src/credentials.js";
 import { clientLabel } from "../src/events.js";
+import { getQuota } from "../src/usage.js";
 
 const requests = [];
 
@@ -677,6 +678,32 @@ test("playground streams through the dashboard session and reports routing detai
   assert.equal(fallbackMeta.provider, "commandcode");
   assert.deepEqual([fallbackMeta.attempt, fallbackMeta.attempts, fallbackMeta.fallback], [2, 2, true]);
   assert.equal(requests.filter((r) => r.url === "/alpha/generate").at(-1).body.params.model, "deepseek/deepseek-v4-flash");
+});
+
+test("quota is checked for every account; a failing account does not hide the others", async () => {
+  const seen = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    const auth = options?.headers?.Authorization || "";
+    if (!String(url).startsWith("http://127.0.0.1:") || !/billing|whoami/.test(String(url))) return original(url, options);
+    seen.push(auth);
+    if (auth.includes("bad-key")) return new Response("{}", { status: 401 });
+    const credits = { credits: { monthlyCredits: 12, purchasedCredits: 0, freeCredits: 0 }, windowLimits: { weekly: { used: 1, cap: 6 } } };
+    return new Response(JSON.stringify(String(url).includes("credits") ? credits : {}), { status: 200 });
+  };
+  upsertProvider(router.db, "commandcode", "apiKey", { apiKey: "bad-key" }, "cmc-bad");
+  upsertProvider(router.db, "commandcode", "apiKey", { apiKey: "good-key" }, "cmc-good");
+  try {
+    const result = await getQuota(router.db, router.config ?? createConfig({ ROUTER_MINI_COMMANDCODE_BASE_URL: `http://127.0.0.1:${upstream.address().port}` }), "commandcode");
+    assert.deepEqual(result.accounts.map((a) => [a.label, a.ok]), [["cc", true], ["cmc-bad", false], ["cmc-good", true]]);
+    assert.match(result.accounts[1].message, /Authentication failed/);
+    assert.equal(result.accounts[2].quotas[0].remaining, 12);
+    assert.ok(!JSON.stringify(result).includes("good-key") && !JSON.stringify(result).includes("bad-key"));
+    assert.ok(seen.some((a) => a.includes("good-key")));
+  } finally {
+    globalThis.fetch = original;
+    router.db.prepare("DELETE FROM providers WHERE name IN ('cmc-bad', 'cmc-good')").run();
+  }
 });
 
 test("quota checks can be disabled, cached and given a fetch period", async () => {

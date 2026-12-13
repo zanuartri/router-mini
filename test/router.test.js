@@ -858,3 +858,23 @@ test("custom model ids are added, enabled and survive a reload", () => {
   assert.ok(MODEL_CATALOG.commandcode.some((entry) => entry[0] === "tencent/Hy4-Flash"));
   MODEL_CATALOG.commandcode = MODEL_CATALOG.commandcode.filter((entry) => entry[0] !== "tencent/Hy4-Flash");
 });
+
+test("a combo skips a model that just hit a limit, and activity names the account", async () => {
+  resetCooldowns();
+  upsertProvider(router.db, "commandcode", "apiKey", { apiKey: "second-key" }, "second");
+  const hits = () => requests.filter((r) => r.body?.model === "quota").length;
+  try {
+    const before = hits();
+    for (let n = 0; n < 2; n++) {
+      const res = await call("/v1/chat/completions", { method: "POST", body: { model: "quota-test", messages: [{ role: "user", content: "hi" }] } });
+      assert.equal(res.response.status, 200, res.text);
+    }
+    // the 429 seat is tried once; the second request goes straight to the next seat
+    assert.equal(hits() - before, 1);
+    const row = router.db.prepare("SELECT account FROM usage_log WHERE provider = 'commandcode' AND status = 'ok' ORDER BY id DESC LIMIT 1").get();
+    assert.ok(row.account, "successful attempt records the account label");
+  } finally {
+    router.db.prepare("DELETE FROM providers WHERE name = 'second'").run();
+    resetCooldowns();
+  }
+});

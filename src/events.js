@@ -29,6 +29,6 @@ export function trackRequest(events, req) {
   const id = ++events.seq;
   const client = clientLabel(req.headers["user-agent"]);
   events.clients.set(client, Date.now());
-  return (type, provider = null, status = null, model = null) =>
-    events.emit("route", { type, id, client, provider, status, model, ts: Date.now() });
+  return (type, provider = null, status = null, model = null, account = null) =>
+    events.emit("route", { type, id, client, provider, status, model, account, ts: Date.now() });
 }

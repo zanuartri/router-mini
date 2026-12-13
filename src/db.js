@@ -74,6 +74,11 @@ export function openDb(dbPath) {
   const db = new DatabaseSync(dbPath);
   db.exec("PRAGMA journal_mode=WAL;");
   db.exec(SCHEMA);
+  try {
+    db.exec("ALTER TABLE usage_log ADD COLUMN account TEXT");
+  } catch {
+    /* column already there */
+  }
   pruneRemovedProviders(db);
   return db;
 }
@@ -198,8 +203,8 @@ function parseModels(value) {
 
 export function recordUsage(db, row) {
   db.prepare(
-    `INSERT INTO usage_log(ts, provider, model, endpoint, status, http_status, prompt_tokens, completion_tokens, ms, error)
-     VALUES(?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO usage_log(ts, provider, model, endpoint, status, http_status, prompt_tokens, completion_tokens, ms, error, account)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
   ).run(
     new Date().toISOString(),
     row.provider || null,
@@ -211,6 +216,7 @@ export function recordUsage(db, row) {
     row.completionTokens ?? 0,
     row.ms ?? 0,
     row.error ? String(row.error).slice(0, 500) : null,
+    row.account || null,
   );
 }
 

@@ -6,7 +6,7 @@ import { allQuotas } from "./usage.js";
 import { API_KEY_PROVIDERS, addCustomModel, assertApiKeyProvider, enabledModels, removeProviderApiKey, setProviderApiKey, setProviderEnabledModels } from "./providerAdmin.js";
 import { quotaForAccount } from "./usage.js";
 import { errorPayload } from "./errors.js";
-import { cooldownLeft } from "./credentials.js";
+import { cooldownLeft, modelCooldownLeft } from "./credentials.js";
 import { sameOrigin } from "./net.js";
 import { handleChat, testModel } from "./handlers/chat.js";
 import { clientSeenRecently } from "./events.js";
@@ -378,7 +378,7 @@ function dashboardPage(db, events, res, host) {
   const activity = recentUsage(db, 7)
     .map((row) => {
       const ok = row.status === "ok";
-      return `<li><span class="${ok ? "good" : "error"}" aria-hidden="true">${ok ? "✓" : "×"}</span><div><b>${esc(providerName(row.provider))} <span class="mono">· ${esc(row.http_status)}</span></b><small>${esc(row.model)} · ${ok ? "Succeeded" : "Failed attempt"}</small></div><time datetime="${esc(row.ts)}">${esc(utcTime(row.ts))}</time></li>`;
+      return `<li><span class="${ok ? "good" : "error"}" aria-hidden="true">${ok ? "✓" : "×"}</span><div><b>${esc(providerName(row.provider))} <span class="mono">· ${esc(row.http_status)}</span></b><small>${esc(row.model)}${row.account ? ` · ${esc(row.account)}` : ""} · ${ok ? "Succeeded" : "Failed attempt"}</small></div><time datetime="${esc(row.ts)}">${esc(utcTime(row.ts))}</time></li>`;
     })
     .join("");
   const buckets = esc(JSON.stringify(hourlyAttempts(db)));
@@ -428,7 +428,7 @@ function providersPage(db, config, res, url, host) {
         .filter((entry) => (entry[4] || "llm") === "llm")
         .map(
           ([model, label]) =>
-            `<div class="mrow" title="${esc(model)}"><input type="checkbox" name="model" value="${esc(model)}" aria-label="Enable ${esc(label)}"${enabledSet.has(`${id}|${model}`) ? " checked" : ""}><span class="mname">${esc(label)}</span><span class="test-cell"><button type="button" class="mini" data-test="model" data-provider="${id}" data-model="${esc(model)}"${matching.length ? "" : " disabled"}>Test</button><span class="test-out" role="status"></span></span></div>`,
+            `<div class="mrow" title="${esc(model)}"><input type="checkbox" name="model" value="${esc(model)}" aria-label="Enable ${esc(label)}"${enabledSet.has(`${id}|${model}`) ? " checked" : ""}><span class="mname">${esc(label)}${modelCooldownLeft(id, model) ? ` <small class="cool">cooldown ${Math.ceil(modelCooldownLeft(id, model) / 60000)}m</small>` : ""}</span><span class="test-cell"><button type="button" class="mini" data-test="model" data-provider="${id}" data-model="${esc(model)}"${matching.length ? "" : " disabled"}>Test</button><span class="test-out" role="status"></span></span></div>`,
         )
         .join("");
       const modelsSection = keyed

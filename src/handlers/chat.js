@@ -5,7 +5,7 @@ import {
   streamCommandCode,
 } from "../providers/commandcode.js";
 import { buildOpenAIUpstream } from "../providers/openai.js";
-import { credentialSecret, withAccounts } from "../credentials.js";
+import { credentialSecret, markModelCooldown, modelCooldownLeft, withAccounts } from "../credentials.js";
 import { getCombo, getProvider, recordUsage } from "../db.js";
 import { parseModelRef } from "../catalog.js";
 import { shouldFallback, UpstreamError, errorPayload, readUpstreamError } from "../errors.js";
@@ -33,7 +33,7 @@ async function fetchUpstream(url, options) {
   }
 }
 
-function logAttempt(db, { provider, model, endpoint, status, httpStatus, usage, ms, error }) {
+function logAttempt(db, { provider, model, endpoint, status, httpStatus, usage, ms, error, account }) {
   recordUsage(db, {
     provider,
     model,
@@ -44,6 +44,7 @@ function logAttempt(db, { provider, model, endpoint, status, httpStatus, usage, 
     completionTokens: usage?.completion_tokens,
     ms,
     error,
+    account,
   });
 }
 
@@ -115,13 +116,19 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
     });
   track("start");
   let lastError = null;
+  let curAccount = null;
+  // the account is only worth naming when the provider has more than one
+  const label = (provider, name) => (name && getProvider(db, provider).length > 1 ? name : null);
   for (let i = 0; i < attempts.length; i++) {
+    curAccount = null;
     const ref = attempts[i];
     const parsed = parseModelRef(ref);
     if (!parsed) {
       lastError = new UpstreamError(400, `Invalid combo model: ${ref}`, "combo", false);
       continue;
     }
+    // combos skip a seat that just failed with a limit or server error, but never the last seat
+    if (combo && i < attempts.length - 1 && modelCooldownLeft(parsed.provider, parsed.model)) continue;
     const started = Date.now();
     track("provider", parsed.provider, null, parsed.model);
     try {
@@ -130,6 +137,7 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
         parsed.provider === "commandcode"
           ? await attemptCommandCode({ db, config, provider: parsed.provider, model: parsed.model, body: payload, stream, account: parsed.account })
           : await attemptOpenAI({ db, config, provider: parsed.provider, model: parsed.model, body: payload, account: parsed.account });
+      curAccount = label(parsed.provider, result.row?.name);
 
       if (result.kind === "commandcode") {
         if (!stream) {
@@ -137,7 +145,7 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
           const completion = await commandCodeOnce(result.response, parsed.model, (u) => {
             usage = u;
           });
-          logAttempt(db, {
+          logAttempt(db, { account: curAccount,
             provider: parsed.provider,
             model: parsed.model,
             endpoint: "/v1/chat/completions",
@@ -146,7 +154,7 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
             usage,
             ms: Date.now() - started,
           });
-          track("success", parsed.provider, 200, parsed.model);
+          track("success", parsed.provider, 200, parsed.model, curAccount);
           return sendJson(res, 200, completion);
         }
         sseHeaders(res);
@@ -161,7 +169,7 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
             },
             () => traceMeta(parsed, i, usage, started),
           );
-          logAttempt(db, {
+          logAttempt(db, { account: curAccount,
             provider: parsed.provider,
             model: parsed.model,
             endpoint: "/v1/chat/completions",
@@ -170,9 +178,9 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
             usage,
             ms: Date.now() - started,
           });
-          track("success", parsed.provider, 200, parsed.model);
+          track("success", parsed.provider, 200, parsed.model, curAccount);
         } catch (error) {
-          logAttempt(db, {
+          logAttempt(db, { account: curAccount,
             provider: parsed.provider,
             model: parsed.model,
             endpoint: "/v1/chat/completions",
@@ -181,7 +189,7 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
             ms: Date.now() - started,
             error: error.message,
           });
-          track("error", parsed.provider, error.status || 502, parsed.model);
+          track("error", parsed.provider, error.status || 502, parsed.model, curAccount);
           writeSseError(res, error.status || 502, error.message);
         }
         return undefined;
@@ -194,7 +202,7 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
         } catch {
           throw new UpstreamError(502, `[${parsed.provider}] upstream returned invalid JSON`, parsed.provider, true);
         }
-        logAttempt(db, {
+        logAttempt(db, { account: curAccount,
           provider: parsed.provider,
           model: parsed.model,
           endpoint: "/v1/chat/completions",
@@ -203,7 +211,7 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
           usage: payloadJson?.usage,
           ms: Date.now() - started,
         });
-        track("success", parsed.provider, 200, parsed.model);
+        track("success", parsed.provider, 200, parsed.model, curAccount);
         return sendJson(res, 200, payloadJson);
       }
 
@@ -218,7 +226,7 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
           },
           () => traceMeta(parsed, i, usage, started),
         );
-        logAttempt(db, {
+        logAttempt(db, { account: curAccount,
           provider: parsed.provider,
           model: parsed.model,
           endpoint: "/v1/chat/completions",
@@ -227,9 +235,9 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
           usage,
           ms: Date.now() - started,
         });
-        track("success", parsed.provider, 200, parsed.model);
+        track("success", parsed.provider, 200, parsed.model, curAccount);
       } catch (error) {
-        logAttempt(db, {
+        logAttempt(db, { account: curAccount,
           provider: parsed.provider,
           model: parsed.model,
           endpoint: "/v1/chat/completions",
@@ -238,13 +246,15 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
           ms: Date.now() - started,
           error: error.message,
         });
-        track("error", parsed.provider, 502, parsed.model);
+        track("error", parsed.provider, 502, parsed.model, curAccount);
         writeSseError(res, 502, error.message);
       }
       return undefined;
     } catch (error) {
       lastError = error;
-      logAttempt(db, {
+      curAccount = label(parsed.provider, error?.account) ?? curAccount;
+      if (combo) markModelCooldown(parsed.provider, parsed.model, error.status || 502);
+      logAttempt(db, { account: curAccount,
         provider: parsed.provider,
         model: parsed.model,
         endpoint: "/v1/chat/completions",
@@ -255,16 +265,16 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
       });
       const canRetry = i < attempts.length - 1;
       if (!canRetry) {
-        track("error", parsed.provider, error.status || 502, parsed.model);
+        track("error", parsed.provider, error.status || 502, parsed.model, curAccount);
         return sendJson(res, error.status || 502, errorPayload(error.status || 502, error.message, error.status === 401 ? "authentication_error" : undefined));
       }
       // A combo tries every seat, including on protocol/model errors (400/404) that
       // only that provider cannot serve.
       if (!combo && !(error.retryable ?? shouldFallback(error.status || 502))) {
-        track("error", parsed.provider, error.status || 502, parsed.model);
+        track("error", parsed.provider, error.status || 502, parsed.model, curAccount);
         return sendJson(res, error.status || 502, errorPayload(error.status || 502, error.message, error.status === 401 ? "authentication_error" : undefined));
       }
-      track("fallback", parsed.provider, error.status || 502, parsed.model);
+      track("fallback", parsed.provider, error.status || 502, parsed.model, curAccount);
     }
   }
 

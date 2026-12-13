@@ -473,7 +473,7 @@ function clientKey(label) { return CLIENTS.includes(label) ? label : "other"; }
 
 // Activity rows mirror the server-rendered ones: provider · status, then model · outcome.
 function attemptText(event) {
-  const model = event.model ? `${event.model} · ` : "";
+  const model = event.model ? `${event.model}${event.account ? ` · ${event.account}` : ""} · ` : "";
   return model + (event.type === "success" ? "Succeeded" : "Failed attempt");
 }
 

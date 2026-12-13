@@ -16,8 +16,23 @@ export function cooldownLeft(row) {
   return Math.max(0, (cooldowns.get(row.id) || 0) - Date.now());
 }
 
+// A model that failed with a limit or server error is skipped by combos for a while, so one dead seat is not retried on every request.
+// The last seat of a combo is never skipped. In memory; restart clears it.
+const modelCooldowns = new Map();
+const MODEL_COOLDOWN_MS = { 429: 600e3, 402: 600e3, 500: 120e3, 502: 120e3, 503: 120e3, 504: 120e3 };
+
+export function markModelCooldown(provider, model, status) {
+  const ms = MODEL_COOLDOWN_MS[status];
+  if (ms) modelCooldowns.set(provider + "|" + model, Date.now() + ms);
+}
+
+export function modelCooldownLeft(provider, model) {
+  return Math.max(0, (modelCooldowns.get(provider + "|" + model) || 0) - Date.now());
+}
+
 export function resetCooldowns() {
   cooldowns.clear();
+  modelCooldowns.clear();
 }
 
 export function availableAccounts(db, provider) {
@@ -41,6 +56,7 @@ export async function withAccounts(db, provider, fn, account = null) {
     try {
       return await fn(row);
     } catch (error) {
+      if (error && typeof error === "object") error.account = row.name;
       // a lone account keeps the old behaviour: no cooldown, error goes straight to the fallback logic
       if (all.length < 2 || !markCooldown(row, error.status)) throw error;
       last = error;

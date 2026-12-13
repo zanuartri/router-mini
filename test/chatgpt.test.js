@@ -10,7 +10,7 @@ import { startRouter } from "../src/app.js";
 import { createApiKey } from "../src/auth.js";
 import { deleteCombo, deleteProvider, getProvider, listProviders, setCombo, upsertProvider } from "../src/db.js";
 import { cooldownLeft, resetCooldowns } from "../src/credentials.js";
-import { accessToken, CLIENT_ID, saveTokens } from "../src/providers/chatgpt.js";
+import { accessToken, buildAuthorizeUrl, CLIENT_ID, saveTokens, SCOPE } from "../src/providers/chatgpt.js";
 import { closeChatgptLogins } from "../src/oauth/chatgpt.js";
 
 let upstream;
@@ -227,6 +227,31 @@ async function finishLogin(login, code, state = login.state) {
   await response.text();
   return response;
 }
+
+test("authorize URL has every required Codex parameter and percent-encoded scope", () => {
+  const config = createConfig({});
+  const state = "state-123";
+  const challenge = "challenge-abc";
+  const redirectUri = "http://localhost:1455/auth/callback";
+  const url = buildAuthorizeUrl(config, { state, challenge, redirectUri });
+
+  assert.doesNotMatch(url, /scope=[^&]*\+/);
+  assert.match(url, /scope=openid%20profile%20email%20offline_access%20api\.connectors\.read%20api\.connectors\.invoke/);
+  const parsed = new URL(url);
+  assert.equal(`${parsed.origin}${parsed.pathname}`, "https://auth.openai.com/oauth/authorize");
+  assert.deepEqual(Object.fromEntries(parsed.searchParams), {
+    response_type: "code",
+    client_id: CLIENT_ID,
+    redirect_uri: redirectUri,
+    scope: SCOPE,
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+    id_token_add_organizations: "true",
+    codex_cli_simplified_flow: "true",
+    state,
+    originator: "codex_cli_rs",
+  });
+});
 
 test("Connect uses PKCE and state, stores no plaintext token, and renders the compact account list", async () => {
   resetCooldowns();

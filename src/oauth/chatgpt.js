@@ -103,7 +103,9 @@ export async function startChatgptLogin(db, config, { label, appPort }) {
   try {
     await new Promise((resolve, reject) => {
       server.once("error", reject);
-      server.listen(config.chatgpt.callbackPort, "127.0.0.1", resolve);
+      // Bind without a host so both ::1 and 127.0.0.1 satisfy the registered
+      // http://localhost:<port>/auth/callback redirect on Windows and Linux.
+      server.listen(config.chatgpt.callbackPort, resolve);
     });
   } catch {
     closeServer(server);

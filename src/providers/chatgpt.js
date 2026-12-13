@@ -5,7 +5,7 @@ import { shouldFallback, UpstreamError } from "../errors.js";
 
 // Public OAuth client used by the Codex CLI. It is not a secret.
 export const CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
-export const SCOPE = "openid profile email offline_access";
+export const SCOPE = "openid profile email offline_access api.connectors.read api.connectors.invoke";
 export const CALLBACK_PATH = "/auth/callback";
 
 const ORIGINATOR = "codex_cli_rs";
@@ -30,23 +30,28 @@ export function challengeFor(verifier) {
 }
 
 export function buildAuthorizeUrl(config, { state, challenge, redirectUri }) {
-  let url;
+  // OpenAI's authorize endpoint treats '+' as a literal plus; URLSearchParams would
+  // encode scope spaces as '+', so match the Codex CLI's percent encoding.
+  let endpoint;
   try {
-    url = new URL(config.chatgpt.authorizeUrl);
+    endpoint = new URL(config.chatgpt.authorizeUrl).toString();
   } catch {
     throw new Error("Invalid ChatGPT authorize URL");
   }
-  url.searchParams.set("response_type", "code");
-  url.searchParams.set("client_id", CLIENT_ID);
-  url.searchParams.set("redirect_uri", redirectUri);
-  url.searchParams.set("scope", SCOPE);
-  url.searchParams.set("code_challenge", challenge);
-  url.searchParams.set("code_challenge_method", "S256");
-  url.searchParams.set("state", state);
-  url.searchParams.set("id_token_add_organizations", "true");
-  url.searchParams.set("codex_cli_simplified_flow", "true");
-  url.searchParams.set("originator", ORIGINATOR);
-  return url.toString();
+  const separator = endpoint.includes("?") ? "&" : "?";
+  const params = [
+    ["response_type", "code"],
+    ["client_id", CLIENT_ID],
+    ["redirect_uri", redirectUri],
+    ["scope", SCOPE],
+    ["code_challenge", challenge],
+    ["code_challenge_method", "S256"],
+    ["id_token_add_organizations", "true"],
+    ["codex_cli_simplified_flow", "true"],
+    ["state", state],
+    ["originator", ORIGINATOR],
+  ];
+  return `${endpoint}${separator}${params.map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join("&")}`;
 }
 
 function tokenKey(db) {

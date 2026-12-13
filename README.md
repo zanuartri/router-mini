@@ -86,8 +86,10 @@ Example: `cmc/deepseek/deepseek-v4-flash`, `ocg/glm-5.3`, `ds/deepseek-chat`,
 
 ChatGPT is opt-in: nothing is enabled until you open **Providers → ChatGPT → Connect ChatGPT**
 and complete the browser login. router-mini runs its own Codex-style PKCE (S256) flow, using the
-public Codex client id `app_EMoamEEZ73f0CkXaXp7hrann`, `scope=openid profile email offline_access`,
-and a loopback callback at `http://localhost:1455/auth/callback` bound to `127.0.0.1`.
+public Codex client id `app_EMoamEEZ73f0CkXaXp7hrann`,
+`scope=openid profile email offline_access api.connectors.read api.connectors.invoke`,
+and the registered loopback callback `http://localhost:1455/auth/callback`; the listener binds
+both IPv4 and IPv6 so `localhost` resolves either way.
 The browser is opened automatically; set `ROUTER_MINI_CHATGPT_OPEN_BROWSER=0` to copy the URL
 manually instead. `ROUTER_MINI_CHATGPT_CALLBACK_PORT` changes the callback port (0 asks the OS
 for a free port). Do not point two OAuth clients at the same ChatGPT account: refresh-token

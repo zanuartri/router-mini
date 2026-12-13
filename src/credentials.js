@@ -7,13 +7,13 @@ const cooldowns = new Map();
 const COOLDOWN_MS = { 401: 3600e3, 403: 3600e3, 402: 600e3, 429: 600e3 };
 
 // Limits (429/402) park one model on one account, so other models and other accounts keep serving.
-// Only a rejected key (401/403) parks the whole account.
+// A 403 is usually "this model is not on your plan", so it parks the model too. Only a rejected key (401) parks the whole account.
 const pairCooldowns = new Map();
 
 export function markCooldown(row, status, model = null) {
   const ms = COOLDOWN_MS[status];
   if (!ms) return false;
-  if ((status === 429 || status === 402) && model) pairCooldowns.set(row.id + "|" + model, Date.now() + ms);
+  if ((status === 429 || status === 402 || status === 403) && model) pairCooldowns.set(row.id + "|" + model, Date.now() + ms);
   else cooldowns.set(row.id, Date.now() + ms);
   return true;
 }

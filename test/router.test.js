@@ -10,7 +10,7 @@ import { createConfig } from "../src/config.js";
 import { startRouter } from "../src/app.js";
 import { createApiKey, hashKey } from "../src/auth.js";
 import { openDb, setCombo, upsertProvider } from "../src/db.js";
-import { markModelCooldown, modelCooldownLeft, resetCooldowns, withAccounts } from "../src/credentials.js";
+import { cooldownLeft, markCooldown, markModelCooldown, modelCooldownLeft, resetCooldowns, withAccounts } from "../src/credentials.js";
 import { UpstreamError } from "../src/errors.js";
 import { clientLabel } from "../src/events.js";
 import { getQuota } from "../src/usage.js";
@@ -920,4 +920,19 @@ test("a seat pinned to one account does not park the same model pinned to anothe
   assert.equal(modelCooldownLeft("commandcode", "m", "acc-b"), 0);
   assert.equal(modelCooldownLeft("commandcode", "m"), 0);
   resetCooldowns();
+});
+
+test("a 403 parks only that model on the account, a 401 parks the whole account", async () => {
+  resetCooldowns();
+  upsertProvider(router.db, "commandcode", "apiKey", { apiKey: "k-x" }, "acc-x");
+  try {
+    const row = router.db.prepare("SELECT * FROM providers WHERE name = 'acc-x'").get();
+    markCooldown(row, 403, "m1");
+    assert.equal(cooldownLeft(row), 0);
+    markCooldown(row, 401, "m1");
+    assert.ok(cooldownLeft(row) > 0);
+  } finally {
+    router.db.prepare("DELETE FROM providers WHERE name = 'acc-x'").run();
+    resetCooldowns();
+  }
 });

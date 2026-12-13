@@ -725,11 +725,11 @@ function combosPage(db, res, method, rawBody, host) {
       const name = esc(combo.name);
       const [primary, ...rest] = combo.models;
       const order = combo.models.map((m, i) => `${i + 1}. ${m}`).join(" → ");
-      return `<details><summary class="row"><span><b>${name}</b><small>${combo.models.length} routes</small></span><span>${esc(seatName(primary))}</span><span>${esc(rest.map(seatName).join(", ") || "—")}</span><span class="chev" aria-hidden="true">›</span></summary><div class="expand"><p>${esc(order)}</p><form method="post" action="/dashboard/combos"><input type="hidden" name="name" value="${name}">${modelOrder(db, combo.models)}<button class="primary">Save</button></form><form method="post" action="/dashboard/combos" data-confirm="Delete combo ${name}"><input type="hidden" name="name" value="${name}"><input type="hidden" name="action" value="delete"><button class="danger">Delete combo</button></form></div></details>`;
+      return `<details class="combo-card" name="combo-list"><summary class="combo-summary"><span class="combo-title"><b>${name}</b><small>${combo.models.length} seats · ${esc(order.replace(/^\\d+\\. /, "").replace(/\\d+\\. /g, " → "))}</small></span><span class="combo-chevron" aria-hidden="true">›</span><span class="combo-summary-actions">${esc(seatName(primary))} · ${esc(rest.map(seatName).join(", ") || "—")}</span></summary><div class="expand"><p>${esc(order)}</p><form method="post" action="/dashboard/combos"><input type="hidden" name="name" value="${name}">${modelOrder(db, combo.models)}<button class="primary">Save</button></form><form method="post" action="/dashboard/combos" data-confirm="Delete combo ${name}"><input type="hidden" name="name" value="${name}"><input type="hidden" name="action" value="delete"><button class="danger">Delete combo</button></form></div></details>`;
     })
     .join("");
   const body = `${top("Combo", "Ordered model routes for automatic fallback.", `<button type="button" class="primary" data-open="new-combo">Create combo</button>`)}
-  <div class="panel"><div class="row labels"><span>Combo</span><span>Primary</span><span>Fallback</span></div>${combos || `<p class="empty">No combos yet.</p>`}</div>
+  <div class="combo-cards">${combos || `<p class="empty">No combos yet.</p>`}</div>
   <dialog id="new-combo" aria-labelledby="new-combo-title"><form method="post" action="/dashboard/combos"><h2 id="new-combo-title">Create combo</h2><label>Combo name <input name="name" required></label>${modelOrder(db, [])}<div class="actions"><button formmethod="dialog" formnovalidate>Cancel</button><button class="primary">Create</button></div></form></dialog>`;
   return sendHtml(res, 200, page("Combo", body, { current: "/dashboard/combos", host, flash }));
 }

@@ -6,15 +6,14 @@ import { UpstreamError } from "./errors.js";
 const cooldowns = new Map();
 const COOLDOWN_MS = { 401: 3600e3, 403: 3600e3, 402: 600e3, 429: 600e3 };
 
-// A 429 on one model is usually that model's own rate limit: only that model is parked on the account.
-// Plan, quota or balance messages (and 401/402/403) park the whole account.
+// Limits (429/402) park one model on one account, so other models and other accounts keep serving.
+// Only a rejected key (401/403) parks the whole account.
 const pairCooldowns = new Map();
-const ACCOUNT_WIDE = /usage limit|weekly|monthly|credit|quota|balance|plan/i;
 
-export function markCooldown(row, status, model = null, message = "") {
+export function markCooldown(row, status, model = null) {
   const ms = COOLDOWN_MS[status];
   if (!ms) return false;
-  if (status === 429 && model && !ACCOUNT_WIDE.test(String(message))) pairCooldowns.set(row.id + "|" + model, Date.now() + ms);
+  if ((status === 429 || status === 402) && model) pairCooldowns.set(row.id + "|" + model, Date.now() + ms);
   else cooldowns.set(row.id, Date.now() + ms);
   return true;
 }
@@ -68,7 +67,7 @@ export async function withAccounts(db, provider, fn, account = null, model = nul
     } catch (error) {
       if (error && typeof error === "object") error.account = row.name;
       // a lone account keeps the old behaviour: no cooldown, error goes straight to the fallback logic
-      if (all.length < 2 || !markCooldown(row, error.status, model, error.message)) throw error;
+      if (all.length < 2 || !markCooldown(row, error.status, model)) throw error;
       last = error;
     }
   }

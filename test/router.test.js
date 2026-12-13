@@ -880,7 +880,7 @@ test("a combo skips a model that just hit a limit, and activity names the accoun
   }
 });
 
-test("a plain 429 parks only that model on the account; a plan-limit 429 parks the whole account", async () => {
+test("a 429 parks only that model on that account, whatever its message", async () => {
   resetCooldowns();
   upsertProvider(router.db, "commandcode", "apiKey", { apiKey: "k-a" }, "acc-a");
   upsertProvider(router.db, "commandcode", "apiKey", { apiKey: "k-b" }, "acc-b");
@@ -904,7 +904,8 @@ test("a plain 429 parks only that model on the account; a plan-limit 429 parks t
     seen.length = 0;
     await run("m1", "You've reached your weekly usage limit for your plan");
     await run("m2", "slow down");
-    assert.deepEqual(seen, ["m1:acc-a", "m1:acc-b", "m2:acc-b"]);
+    // even a plan-limit message parks just that model on that account; m2 still tries acc-a
+    assert.deepEqual(seen, ["m1:acc-a", "m1:acc-b", "m2:acc-a", "m2:acc-b"]);
   } finally {
     router.db.prepare("DELETE FROM providers WHERE name IN ('acc-a', 'acc-b')").run();
     router.db.prepare("UPDATE providers SET active = 1 WHERE name = 'cc'").run();

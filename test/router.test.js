@@ -13,6 +13,8 @@ import { openDb, setCombo, upsertProvider } from "../src/db.js";
 import { resetCooldowns } from "../src/credentials.js";
 import { clientLabel } from "../src/events.js";
 import { getQuota } from "../src/usage.js";
+import { MODEL_CATALOG, PROVIDERS, parseModelRef } from "../src/catalog.js";
+import { enabledModels } from "../src/providerAdmin.js";
 
 const requests = [];
 
@@ -97,6 +99,8 @@ before(async () => {
       return json(res, 200, completion("hello"));
     }
     if (req.url === "/ds/chat/completions") {
+      if (req.headers.authorization?.includes("bad-key")) return json(res, 401, { error: { message: "invalid key " + req.headers.authorization } });
+      if (req.headers.authorization?.includes("gone-key")) return json(res, 404, { error: { message: "model not found" } });
       return json(res, 200, completion("deepseek-ok"));
     }
     if (req.url === "/or/chat/completions") {
@@ -678,6 +682,84 @@ test("playground streams through the dashboard session and reports routing detai
   assert.equal(fallbackMeta.provider, "commandcode");
   assert.deepEqual([fallbackMeta.attempt, fallbackMeta.attempts, fallbackMeta.fallback], [2, 2, true]);
   assert.equal(requests.filter((r) => r.url === "/alpha/generate").at(-1).body.params.model, "deepseek/deepseek-v4-flash");
+});
+
+test("routes parse with an optional @account; old routes keep meaning any account", () => {
+  const plain = parseModelRef("cmc/deepseek/deepseek-v4-flash");
+  assert.deepEqual([plain.provider, plain.model, plain.account], ["commandcode", "deepseek/deepseek-v4-flash", null]);
+  const pinned = parseModelRef("cmc/deepseek/deepseek-v4-flash@cmc2");
+  assert.deepEqual([pinned.provider, pinned.model, pinned.account], ["commandcode", "deepseek/deepseek-v4-flash", "cmc2"]);
+  assert.equal(parseModelRef("ocg/deepseek-v4.1-flash").account, null);
+  assert.equal(parseModelRef("nope/x@y"), null);
+});
+
+test("combo page saves routes with accounts and a pinned route uses only that account", async () => {
+  const cookie = await dashboardCookie();
+  upsertProvider(router.db, "commandcode", "apiKey", { apiKey: "limited-key" }, "a-limited");
+  upsertProvider(router.db, "commandcode", "apiKey", { apiKey: "pin-ok-key" }, "b-pin");
+  try {
+    const save = await call("/dashboard/combos", {
+      method: "POST",
+      key: null,
+      body: "name=pinned&models=" + encodeURIComponent("cmc/deepseek/deepseek-v4-flash@b-pin\nocg/deepseek-v4.1-flash"),
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: router.url, Cookie: cookie },
+    });
+    assert.match(save.text, /Saved combo pinned with 2 models/);
+    assert.deepEqual(router.db.prepare("SELECT models FROM combos WHERE name = 'pinned'").get().models, '["cmc/deepseek/deepseek-v4-flash@b-pin","ocg/deepseek-v4.1-flash"]');
+    assert.ok(save.text.includes('data-route="cmc/deepseek/deepseek-v4-flash@b-pin"'));
+    assert.ok(save.text.includes('data-route="cmc/deepseek/deepseek-v4-flash"'));
+    assert.ok(!/(pin-ok-key|limited-key)/.test(save.text));
+    const before = requests.length;
+    const res = await call("/v1/chat/completions", { method: "POST", body: { model: "pinned", messages: [{ role: "user", content: "hi" }] } });
+    assert.equal(res.response.status, 200, res.text);
+    const auths = requests.slice(before).filter((r) => r.url === "/alpha/generate").map((r) => r.headers.authorization);
+    assert.deepEqual(auths, ["Bearer pin-ok-key"]);
+    const missing = await call("/v1/chat/completions", { method: "POST", body: { model: "cmc/deepseek/deepseek-v4-flash@ghost", messages: [{ role: "user", content: "hi" }] } });
+    assert.equal(missing.response.status, 401);
+  } finally {
+    router.db.prepare("DELETE FROM combos WHERE name = 'pinned'").run();
+    router.db.prepare("DELETE FROM providers WHERE name IN ('a-limited', 'b-pin')").run();
+    resetCooldowns();
+  }
+});
+
+test("enabled models drive the Combo picker, are seeded from existing combos, and Test reports pass / key rejected / model missing", async () => {
+  const cookie = await dashboardCookie();
+  const form = (url, body) =>
+    call(url, { method: "POST", key: null, body, headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: router.url, Cookie: cookie }, redirect: "manual" });
+  // first read seeds from models already used in combos
+  router.db.prepare("DELETE FROM meta WHERE key = 'enabled_models'").run();
+  const seeded = enabledModels(router.db);
+  assert.ok(seeded.has("commandcode|deepseek/deepseek-v4-flash") && seeded.has("opencode-go|deepseek-v4.1-flash"));
+
+  const model = MODEL_CATALOG.deepseek.find((entry) => (entry[4] || "llm") === "llm")[0];
+  const route = `${PROVIDERS.deepseek.aliases.at(-1)}/${model}`;
+  const picker = async () => (await call("/dashboard/combos", { key: null, headers: { Cookie: cookie } })).text;
+  assert.ok(!(await picker()).includes(`data-route="${route}"`));
+  assert.equal((await form("/dashboard/providers/models", `provider=deepseek&model=${encodeURIComponent(model)}`)).response.status, 303);
+  assert.ok((await picker()).includes(`data-route="${route}"`));
+  assert.ok((await picker()).includes('data-route="cmc/deepseek/deepseek-v4-flash"'));
+  assert.ok((await call("/dashboard/providers", { key: null, headers: { Cookie: cookie } })).text.includes('data-test="model"'));
+
+  upsertProvider(router.db, "deepseek", "apiKey", { apiKey: "bad-key" }, "ds-bad");
+  upsertProvider(router.db, "deepseek", "apiKey", { apiKey: "gone-key" }, "ds-gone");
+  try {
+    const test = async (extra) => (await form("/dashboard/providers/test", `provider=deepseek&kind=model&model=${encodeURIComponent(model)}&${extra}`)).json;
+    const good = router.db.prepare("SELECT name FROM providers WHERE provider = 'deepseek' AND name NOT IN ('ds-bad', 'ds-gone') ORDER BY created_at").get().name;
+    const pass = await test(`account=${good}`);
+    assert.equal(pass.ok, true, JSON.stringify(pass));
+    const rejected = await test("account=ds-bad");
+    assert.equal(rejected.ok, false);
+    assert.match(rejected.message, /Key rejected/);
+    assert.ok(!rejected.message.includes("bad-key"));
+    const gone = await test("account=ds-gone");
+    assert.match(gone.message, /Model not found/);
+    const unknown = await form("/dashboard/providers/test", "provider=deepseek&kind=model&model=nope&account=ds");
+    assert.equal(unknown.response.status, 400);
+  } finally {
+    router.db.prepare("DELETE FROM providers WHERE name IN ('ds-bad', 'ds-gone')").run();
+    resetCooldowns();
+  }
 });
 
 test("quota is checked for every account; a failing account does not hide the others", async () => {

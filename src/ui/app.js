@@ -92,6 +92,8 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+  document.querySelectorAll(".route-picker").forEach(routePicker);
+  document.addEventListener("click", testClick);
   if ($(".quota-grid")) {
     loadQuotas(false);
     $("#check-quota")?.addEventListener("click", () => loadQuotas(true));
@@ -100,6 +102,103 @@ document.addEventListener("DOMContentLoaded", () => {
   if ($("#graph")) routeMap();
   if ($("#traffic-bars")) traffic();
 });
+
+// Ordered route list (drag handle, up/down buttons) over a checkbox pool; the hidden "models" field holds one route per line.
+function routePicker(root) {
+  const field = root.querySelector('input[name="models"]');
+  const list = root.querySelector(".route-list");
+  const boxes = [...root.querySelectorAll("input[data-route]")];
+  const labels = Object.fromEntries(boxes.map((box) => [box.dataset.route, box.dataset.label]));
+  let routes = field.value.split("\n").map((line) => line.trim()).filter(Boolean);
+  let dragFrom = -1;
+  const move = (from, to) => {
+    if (to < 0 || to >= routes.length || from === to) return;
+    routes.splice(to, 0, routes.splice(from, 1)[0]);
+    render(to);
+  };
+  const button = (text, label, onclick, disabled) => {
+    const b = el("button", { type: "button", textContent: text, onclick });
+    b.setAttribute("aria-label", label);
+    b.disabled = Boolean(disabled);
+    return b;
+  };
+  function render(focusIndex) {
+    field.value = routes.join("\n");
+    for (const box of boxes) box.checked = routes.includes(box.dataset.route);
+    list.replaceChildren(
+      ...routes.map((route, i) => {
+        const li = el("li", { draggable: true });
+        li.append(
+          el("span", { className: "grip", textContent: "⋮⋮", title: "Drag to reorder" }),
+          el("span", { className: "num", textContent: String(i + 1) }),
+          el("span", { className: "name", textContent: labels[route] ? `${route} · ${labels[route]}` : `${route} · disabled` }),
+          button("↑", `Move ${route} up`, () => move(i, i - 1), i === 0),
+          button("↓", `Move ${route} down`, () => move(i, i + 1), i === routes.length - 1),
+          button("×", `Remove ${route}`, () => { routes.splice(i, 1); render(); }),
+        );
+        li.addEventListener("dragstart", (event) => { dragFrom = i; li.classList.add("dragging"); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", route); });
+        li.addEventListener("dragend", () => li.classList.remove("dragging"));
+        li.addEventListener("dragover", (event) => { event.preventDefault(); li.classList.add("over"); });
+        li.addEventListener("dragleave", () => li.classList.remove("over"));
+        li.addEventListener("drop", (event) => { event.preventDefault(); move(dragFrom, i); });
+        return li;
+      }),
+    );
+    if (focusIndex !== undefined) {
+      const buttons = list.children[focusIndex]?.querySelectorAll("button");
+      (buttons?.[focusIndex === 0 ? 1 : 0] || buttons?.[0])?.focus();
+    }
+  }
+  for (const box of boxes) {
+    box.addEventListener("change", () => {
+      const route = box.dataset.route;
+      routes = box.checked ? [...routes, route] : routes.filter((item) => item !== route);
+      render();
+    });
+  }
+  const filter = root.querySelector(".route-filter");
+  filter.addEventListener("input", () => {
+    const term = filter.value.trim().toLowerCase();
+    for (const group of root.querySelectorAll(".route-group")) {
+      let shown = 0;
+      for (const option of group.querySelectorAll(".route-option")) {
+        const hit = !term || option.textContent.toLowerCase().includes(term);
+        option.hidden = !hit;
+        if (hit) shown++;
+      }
+      group.hidden = !shown;
+      if (term && shown) group.open = true;
+    }
+  });
+  // Enter in the filter must not submit the form.
+  filter.addEventListener("keydown", (event) => { if (event.key === "Enter") event.preventDefault(); });
+  render();
+}
+
+// Provider "Test key" / "Test" buttons: one POST per click, result shown next to the button.
+async function testClick(event) {
+  const button = event.target.closest?.("button[data-test]");
+  if (!button) return;
+  const out = button.parentElement.querySelector(".test-out");
+  const params = new URLSearchParams({ kind: button.dataset.test, provider: button.dataset.provider });
+  if (button.dataset.model) params.set("model", button.dataset.model);
+  const pick = button.closest(".expand")?.querySelector("[data-test-account]");
+  const account = button.dataset.account ?? pick?.value;
+  if (account) params.set("account", account);
+  button.disabled = true;
+  out.textContent = "Testing…";
+  out.className = "test-out";
+  try {
+    const response = await fetch("/dashboard/providers/test", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: params });
+    const result = await response.json();
+    out.textContent = `${result.ok ? "✓" : "×"} ${result.message || ""}${result.ms ? ` · ${result.ms} ms` : ""}`;
+    out.className = `test-out ${result.ok ? "ok" : "bad"}`;
+  } catch {
+    out.textContent = "× Network error";
+    out.className = "test-out bad";
+  }
+  button.disabled = false;
+}
 
 function quotaText(q) {
   const n = (v) => Number(v).toLocaleString("en-US", { maximumFractionDigits: 2 });

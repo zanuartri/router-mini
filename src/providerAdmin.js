@@ -1,5 +1,6 @@
 import fs from "node:fs";
-import { getProvider, updateProviderData, upsertProvider, deleteProvider } from "./db.js";
+import { getProvider, updateProviderData, upsertProvider, deleteProvider, getMeta, setMeta, listCombos } from "./db.js";
+import { parseModelRef } from "./catalog.js";
 
 export const API_KEY_PROVIDERS = ["deepseek", "openrouter", "commandcode", "opencode-go"];
 
@@ -46,4 +47,33 @@ export function readKeyFile(file) {
   if (!key) throw new Error("Key file is empty");
   if (/[\r\n]/.test(key)) throw new Error("Key file must contain a single line");
   return key;
+}
+// Models shown in the Combo picker. Stored in meta as ["provider|model", ...]. New models default to off;
+// the first read seeds the list from models already used by existing combos so none vanish silently.
+const ENABLED_KEY = "enabled_models";
+
+export function enabledModels(db) {
+  const raw = getMeta(db, ENABLED_KEY);
+  if (raw) {
+    try {
+      return new Set(JSON.parse(raw));
+    } catch {
+      /* fall through and reseed */
+    }
+  }
+  const seeded = new Set();
+  for (const combo of listCombos(db)) {
+    for (const route of combo.models) {
+      const parsed = parseModelRef(route);
+      if (parsed) seeded.add(`${parsed.provider}|${parsed.model}`);
+    }
+  }
+  setMeta(db, ENABLED_KEY, JSON.stringify([...seeded]));
+  return seeded;
+}
+
+// Replace the enabled set of one provider with the given model ids.
+export function setProviderEnabledModels(db, provider, models) {
+  const keep = [...enabledModels(db)].filter((key) => !key.startsWith(`${provider}|`));
+  setMeta(db, ENABLED_KEY, JSON.stringify([...keep, ...models.map((model) => `${provider}|${model}`)]));
 }

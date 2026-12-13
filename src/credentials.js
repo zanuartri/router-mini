@@ -25,9 +25,13 @@ export function availableAccounts(db, provider) {
 }
 
 // Runs fn(row) on each available account until one succeeds; only limit/auth errors move on to the next account.
-export async function withAccounts(db, provider, fn) {
+// A pinned account (route suffix @label) is the only one tried; no failover to the others.
+export async function withAccounts(db, provider, fn, account = null) {
   const all = getProvider(db, provider);
-  const rows = availableAccounts(db, provider);
+  const rows = availableAccounts(db, provider).filter((row) => !account || row.name === account);
+  if (account && !all.some((row) => row.name === account)) {
+    throw new UpstreamError(401, `No account "${account}" for provider: ${provider}`, provider, true);
+  }
   if (!rows.length) {
     const any = all.length;
     throw new UpstreamError(any ? 429 : 401, any ? `All ${provider} accounts are cooling down` : `No active credentials for provider: ${provider}`, provider, true);

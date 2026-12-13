@@ -5,8 +5,8 @@ import {
   streamCommandCode,
 } from "../providers/commandcode.js";
 import { buildOpenAIUpstream } from "../providers/openai.js";
-import { withAccounts } from "../credentials.js";
-import { getCombo, recordUsage } from "../db.js";
+import { credentialSecret, withAccounts } from "../credentials.js";
+import { getCombo, getProvider, recordUsage } from "../db.js";
 import { parseModelRef } from "../catalog.js";
 import { shouldFallback, UpstreamError, errorPayload, readUpstreamError } from "../errors.js";
 import { relayOpenAIStream, sseHeaders, writeSseError } from "../stream.js";
@@ -47,7 +47,7 @@ function logAttempt(db, { provider, model, endpoint, status, httpStatus, usage, 
   });
 }
 
-async function attemptCommandCode({ db, config, provider, model, body, stream }) {
+async function attemptCommandCode({ db, config, provider, model, body, stream, account }) {
   return withAccounts(db, provider, async (row) => {
     const built = buildCommandCodeRequest(model, body, row.data);
     const response = await fetchUpstream(`${config.upstream.commandcode.replace(/\/+$/, "")}/alpha/generate`, {
@@ -57,10 +57,10 @@ async function attemptCommandCode({ db, config, provider, model, body, stream })
     });
     if (!response.ok) throw await readUpstreamError(response, provider);
     return { response, kind: "commandcode", row };
-  });
+  }, account);
 }
 
-async function attemptOpenAI({ db, config, provider, model, body }) {
+async function attemptOpenAI({ db, config, provider, model, body, account }) {
   return withAccounts(db, provider, async (row) => {
     const built = buildOpenAIUpstream(provider, model, body, row, config);
     const response = await fetchUpstream(built.url, {
@@ -70,7 +70,7 @@ async function attemptOpenAI({ db, config, provider, model, body }) {
     });
     if (!response.ok) throw await readUpstreamError(response, provider);
     return { response, kind: "openai", row };
-  });
+  }, account);
 }
 
 function normalizedBody(body, stream) {
@@ -128,8 +128,8 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
       const payload = normalizedBody(body, stream);
       const result =
         parsed.provider === "commandcode"
-          ? await attemptCommandCode({ db, config, provider: parsed.provider, model: parsed.model, body: payload, stream })
-          : await attemptOpenAI({ db, config, provider: parsed.provider, model: parsed.model, body: payload });
+          ? await attemptCommandCode({ db, config, provider: parsed.provider, model: parsed.model, body: payload, stream, account: parsed.account })
+          : await attemptOpenAI({ db, config, provider: parsed.provider, model: parsed.model, body: payload, account: parsed.account });
 
       if (result.kind === "commandcode") {
         if (!stream) {
@@ -271,6 +271,32 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
   const status = lastError?.status || 502;
   track("error", null, status);
   return sendJson(res, status, errorPayload(status, lastError?.message || "All providers failed"));
+}
+
+// Dashboard "Test" for one model: one tiny non-stream request through the same upstream path as the router.
+// Returns a short, key-free result; never throws.
+export async function testModel({ db, config, provider, model, account = null }) {
+  const started = Date.now();
+  const body = { model, messages: [{ role: "user", content: "Reply with: ok" }], max_tokens: 8, stream: false };
+  try {
+    const result =
+      provider === "commandcode"
+        ? await attemptCommandCode({ db, config, provider, model, body, stream: false, account })
+        : await attemptOpenAI({ db, config, provider, model, body, account });
+    if (result.kind === "commandcode") await commandCodeOnce(result.response, model, () => {});
+    else await result.response.json();
+    return { ok: true, ms: Date.now() - started, message: "Passed" };
+  } catch (error) {
+    let message = String(error?.message || error);
+    for (const row of getProvider(db, provider, { activeOnly: false })) {
+      const secret = credentialSecret(row);
+      if (secret) message = message.split(secret).join("***");
+    }
+    const status = error?.status || 0;
+    const reason =
+      status === 401 || status === 403 ? "Key rejected" : status === 404 ? "Model not found" : status === 429 || status === 402 ? "Limit reached" : status === 504 ? "Network or timeout" : "Upstream error";
+    return { ok: false, ms: Date.now() - started, status, message: `${reason}${status ? ` (${status})` : ""}: ${message}`.slice(0, 300) };
+  }
 }
 
 export { sendJson };

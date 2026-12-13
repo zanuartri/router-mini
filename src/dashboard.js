@@ -3,11 +3,12 @@ import { createApiKey, getDashboardSession, isValidPassword, listApiKeys, revoke
 import { deleteCombo, getMeta, listCombos, listProviders, recentUsage, setCombo, setMeta, setProviderActive, usageSince } from "./db.js";
 import { MODEL_CATALOG, PROVIDERS, parseModelRef } from "./catalog.js";
 import { allQuotas } from "./usage.js";
-import { API_KEY_PROVIDERS, removeProviderApiKey, setProviderApiKey } from "./providerAdmin.js";
+import { API_KEY_PROVIDERS, assertApiKeyProvider, enabledModels, removeProviderApiKey, setProviderApiKey, setProviderEnabledModels } from "./providerAdmin.js";
+import { quotaForAccount } from "./usage.js";
 import { errorPayload } from "./errors.js";
 import { cooldownLeft } from "./credentials.js";
 import { sameOrigin } from "./net.js";
-import { handleChat } from "./handlers/chat.js";
+import { handleChat, testModel } from "./handlers/chat.js";
 import { clientSeenRecently } from "./events.js";
 
 const esc = (value) =>
@@ -156,6 +157,7 @@ function loginPage(db, message = "") {
 
 // Quota checks call the providers; results are cached for the configured period.
 const quotaCache = new WeakMap();
+const testsRunning = new Set();
 
 const quotaSnapshot = (settings, entry, cached) => ({
   enabled: true,
@@ -278,6 +280,43 @@ export async function handleDashboard({ db, config, events }, req, res, url, met
       return redirect(res, `/dashboard/providers?error=${encodeURIComponent(error.message)}`);
     }
   }
+  if (pathname === "/dashboard/providers/models" && method === "POST") {
+    const params = new URLSearchParams(rawBody || "");
+    const provider = params.get("provider") || "";
+    try {
+      assertApiKeyProvider(provider);
+      const known = new Set((MODEL_CATALOG[provider] || []).map((entry) => entry[0]));
+      setProviderEnabledModels(db, provider, params.getAll("model").filter((model) => known.has(model)));
+      return redirect(res, `/dashboard/providers?notice=${encodeURIComponent(`Saved enabled ${provider} models.`)}`);
+    } catch (error) {
+      return redirect(res, `/dashboard/providers?error=${encodeURIComponent(error.message)}`);
+    }
+  }
+  if (pathname === "/dashboard/providers/test" && method === "POST") {
+    if (!sameOrigin(req, req.socket.localPort)) return sendData(res, 403, errorPayload(403, "Cross-origin requests are not allowed"));
+    const params = new URLSearchParams(rawBody || "");
+    const provider = params.get("provider") || "";
+    if (!API_KEY_PROVIDERS.includes(provider)) return sendData(res, 400, { ok: false, message: "Unknown provider." });
+    // One test per provider at a time: tests spend real (small) credit.
+    if (testsRunning.has(provider)) return sendData(res, 429, { ok: false, message: "A test is already running for this provider." });
+    testsRunning.add(provider);
+    try {
+      const account = params.get("account") || null;
+      if (params.get("kind") === "key") {
+        const row = listProviders(db).find((item) => item.provider === provider && item.name === account);
+        if (!row) return sendData(res, 404, { ok: false, message: "Account not found." });
+        const started = Date.now();
+        const result = await quotaForAccount(config, provider, row);
+        const message = result.ok ? "Key OK" : /authentication|subscription/i.test(result.message || "") ? "Key rejected" : result.message || "Check failed";
+        return sendData(res, 200, { ok: Boolean(result.ok), ms: Date.now() - started, message: message.replace(row.data?.apiKey || "\0", "***") });
+      }
+      const model = params.get("model") || "";
+      if (!(MODEL_CATALOG[provider] || []).some((entry) => entry[0] === model)) return sendData(res, 400, { ok: false, message: "Unknown model." });
+      return sendData(res, 200, await testModel({ db, config, provider, model, account }));
+    } finally {
+      testsRunning.delete(provider);
+    }
+  }
   if (pathname === "/dashboard/providers/toggle" && method === "POST") {
     const params = new URLSearchParams(rawBody || "");
     const id = params.get("id");
@@ -370,17 +409,32 @@ function providersPage(db, config, res, url, host) {
       const accountRows = matching
         .map(
           (row) =>
-            `<tr><td>${esc(row.name)}</td><td>${wait(row)}</td><td data-account-quota="${id}|${esc(row.name)}" class="quota-cell">${quotaOn ? "…" : "off"}</td><td><form method="post" action="/dashboard/providers/key" data-confirm="Remove account ${esc(row.name)}"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="remove"><input type="hidden" name="label" value="${esc(row.name)}"><button class="danger">Remove</button></form></td></tr>`,
+            `<tr><td>${esc(row.name)}</td><td>${wait(row)} <button type="button" data-test="key" data-provider="${id}" data-account="${esc(row.name)}">Test key</button><span class="test-out" role="status"></span></td><td data-account-quota="${id}|${esc(row.name)}" class="quota-cell">${quotaOn ? "…" : "off"}</td><td><form method="post" action="/dashboard/providers/key" data-confirm="Remove account ${esc(row.name)}"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="remove"><input type="hidden" name="label" value="${esc(row.name)}"><button class="danger">Remove</button></form></td></tr>`,
         )
         .join("");
       const accounts = keyed
         ? `<table class="accounts"><caption>Accounts, tried in this order</caption><thead><tr><th>Label</th><th>Status</th><th>Quota</th><th></th></tr></thead><tbody>${accountRows || '<tr><td colspan="4">No accounts yet.</td></tr>'}</tbody></table><form class="account-add" method="post" action="/dashboard/providers/key"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><label>Label<input name="label" required maxlength="40" placeholder="e.g. cmc2"></label><label>API key<input type="password" name="key" required placeholder="Paste key" autocomplete="new-password"></label><button class="primary">Add account</button></form>`
         : "";
+      const enabledSet = enabledModels(db);
+      const accountPick =
+        matching.length > 1
+          ? `<label>Test with account <select data-test-account><option value="">Any account (router order)</option>${matching.map((row) => `<option value="${esc(row.name)}">${esc(row.name)}</option>`).join("")}</select></label>`
+          : "";
+      const modelRows = (MODEL_CATALOG[id] || [])
+        .filter((entry) => (entry[4] || "llm") === "llm")
+        .map(
+          ([model, label]) =>
+            `<tr><td><input type="checkbox" name="model" value="${esc(model)}" aria-label="Enable ${esc(label)}"${enabledSet.has(`${id}|${model}`) ? " checked" : ""}></td><td>${esc(label)} <small>${esc(model)}</small></td><td class="test-cell"><button type="button" data-test="model" data-provider="${id}" data-model="${esc(model)}"${matching.length ? "" : " disabled"}>Test</button><span class="test-out" role="status"></span></td></tr>`,
+        )
+        .join("");
+      const modelsSection = keyed
+        ? `<form class="models-form" method="post" action="/dashboard/providers/models"><input type="hidden" name="provider" value="${id}">${accountPick}<table class="accounts models"><caption>Models · tick the ones that should appear in Combo</caption><thead><tr><th>On</th><th>Model</th><th>Test</th></tr></thead><tbody>${modelRows}</tbody></table><small class="note">Test sends one short real request, a few tokens of credit.</small><button class="primary">Save enabled models</button></form>`
+        : "";
       const anyActive = matching.some((row) => row.active);
       const toggle = matching.length
         ? `<form method="post" action="/dashboard/providers/toggle"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="active" value="${anyActive ? "0" : "1"}"><button>${anyActive ? "Disable provider" : "Enable provider"}</button></form>`
         : "";
-      return `<details><summary class="row"><span><b>${name}</b><small>${id} · ${(MODEL_CATALOG[id] || []).length} models</small></span><span class="${state === "Connected" ? "ok" : ""}">${state}</span>${quotaOn ? `<span data-quota="${id}" class="skeleton sk-inline" aria-label="Loading quota"></span>` : `<span data-quota="${id}">off</span>`}<span class="chev" aria-hidden="true">›</span></summary><div class="expand"><div class="expand-head"><small>Aliases: ${esc(PROVIDERS[id].aliases.join(", "))}</small>${toggle}</div>${accounts}</div></details>`;
+      return `<details><summary class="row"><span><b>${name}</b><small>${id} · ${(MODEL_CATALOG[id] || []).length} models</small></span><span class="${state === "Connected" ? "ok" : ""}">${state}</span>${quotaOn ? `<span data-quota="${id}" class="skeleton sk-inline" aria-label="Loading quota"></span>` : `<span data-quota="${id}">off</span>`}<span class="chev" aria-hidden="true">›</span></summary><div class="expand"><div class="expand-head"><small>Aliases: ${esc(PROVIDERS[id].aliases.join(", "))}</small>${toggle}</div>${accounts}${modelsSection}</div></details>`;
     })
     .join("");
   const notice = url.searchParams.get("notice");
@@ -535,8 +589,25 @@ function usagePage(db, res, host) {
 
 const seatName = (seat) => (seat ? providerName(parseModelRef(seat)?.provider || seat) : "—");
 
-const modelOrder = (models, label) =>
-  `<textarea name="models" rows="${Math.min(10, Math.max(3, models.length))}" required ${label} placeholder="cmc/deepseek/deepseek-v4.1-flash&#10;ocg/deepseek-v4.1-flash">${esc(models.join("\n"))}</textarea>`;
+// Route picker: the ordered list is built by app.js from the hidden "models" field (one route per line);
+// the pool lists every catalog model per provider, and per account for providers with several accounts.
+function modelOrder(db, models) {
+  const rows = listProviders(db).filter((row) => row.active);
+  const enabled = enabledModels(db);
+  const groups = Object.entries(PROVIDERS).flatMap(([id, provider]) => {
+    const alias = provider.aliases.at(-1) || id;
+    const llm = (MODEL_CATALOG[id] || []).filter((entry) => (entry[4] || "llm") === "llm" && enabled.has(`${id}|${entry[0]}`));
+    const accounts = rows.filter((row) => row.provider === id);
+    const variants = [{ title: provider.name, suffix: "" }, ...(accounts.length > 1 ? accounts.map((row) => ({ title: `${provider.name} · ${row.name}`, suffix: `@${row.name}` })) : [])];
+    return variants.map(({ title, suffix }) => {
+      const items = llm
+        .map(([model, label]) => `<label class="route-option"><input type="checkbox" data-route="${esc(`${alias}/${model}${suffix}`)}" data-label="${esc(`${label}${suffix}`)}"><span>${esc(label)}</span><small>${esc(model)}</small></label>`)
+        .join("");
+      return `<details class="route-group"><summary>${esc(title)} <small>${llm.length} models${suffix ? " · this account only" : " · accounts in order"}</small></summary><div>${items}</div></details>`;
+    });
+  });
+  return `<div class="route-picker"><input type="hidden" name="models" value="${esc(models.join("\n"))}"><p class="route-title" id="route-order-label">Route order <small>first = primary, the rest are fallbacks</small></p><ol class="route-list" aria-labelledby="route-order-label"></ol><label>Add models <input type="search" class="route-filter" placeholder="Filter by name or id" autocomplete="off"></label><div class="route-pool">${groups.join("")}</div></div>`;
+}
 
 function combosPage(db, res, method, rawBody, host) {
   let flash = null;
@@ -554,7 +625,7 @@ function combosPage(db, res, method, rawBody, host) {
           .filter(Boolean);
         if (!name || models.length === 0) throw new Error("Combo name and at least one model are required.");
         for (const model of models) {
-          if (!model.includes("/")) throw new Error(`Invalid model seat: ${model}`);
+          if (!parseModelRef(model)) throw new Error(`Invalid model seat: ${model}`);
         }
         setCombo(db, name, models);
         flash = { ok: true, message: `Saved combo ${name} with ${models.length} models.` };
@@ -569,12 +640,12 @@ function combosPage(db, res, method, rawBody, host) {
       const name = esc(combo.name);
       const [primary, ...rest] = combo.models;
       const order = combo.models.map((m, i) => `${i + 1}. ${m}`).join(" → ");
-      return `<details><summary class="row"><span><b>${name}</b><small>${combo.models.length} routes</small></span><span>${esc(seatName(primary))}</span><span>${esc(rest.map(seatName).join(", ") || "—")}</span><span class="chev" aria-hidden="true">›</span></summary><div class="expand"><p>${esc(order)}</p><form method="post" action="/dashboard/combos"><input type="hidden" name="name" value="${name}">${modelOrder(combo.models, 'aria-label="Fallback model order"')}<button class="primary">Save</button></form><form method="post" action="/dashboard/combos" data-confirm="Delete combo ${name}"><input type="hidden" name="name" value="${name}"><input type="hidden" name="action" value="delete"><button class="danger">Delete combo</button></form></div></details>`;
+      return `<details><summary class="row"><span><b>${name}</b><small>${combo.models.length} routes</small></span><span>${esc(seatName(primary))}</span><span>${esc(rest.map(seatName).join(", ") || "—")}</span><span class="chev" aria-hidden="true">›</span></summary><div class="expand"><p>${esc(order)}</p><form method="post" action="/dashboard/combos"><input type="hidden" name="name" value="${name}">${modelOrder(db, combo.models)}<button class="primary">Save</button></form><form method="post" action="/dashboard/combos" data-confirm="Delete combo ${name}"><input type="hidden" name="name" value="${name}"><input type="hidden" name="action" value="delete"><button class="danger">Delete combo</button></form></div></details>`;
     })
     .join("");
   const body = `${top("Combo", "Ordered model routes for automatic fallback.", `<button type="button" class="primary" data-open="new-combo">Create combo</button>`)}
   <div class="panel"><div class="row labels"><span>Combo</span><span>Primary</span><span>Fallback</span></div>${combos || `<p class="empty">No combos yet.</p>`}</div>
-  <dialog id="new-combo" aria-labelledby="new-combo-title"><form method="post" action="/dashboard/combos"><h2 id="new-combo-title">Create combo</h2><label>Combo name <input name="name" required></label><label>Model order (one provider/model per line)${modelOrder([], "")}</label><div class="actions"><button formmethod="dialog" formnovalidate>Cancel</button><button class="primary">Create</button></div></form></dialog>`;
+  <dialog id="new-combo" aria-labelledby="new-combo-title"><form method="post" action="/dashboard/combos"><h2 id="new-combo-title">Create combo</h2><label>Combo name <input name="name" required></label>${modelOrder(db, [])}<div class="actions"><button formmethod="dialog" formnovalidate>Cancel</button><button class="primary">Create</button></div></form></dialog>`;
   return sendHtml(res, 200, page("Combo", body, { current: "/dashboard/combos", host, flash }));
 }
 

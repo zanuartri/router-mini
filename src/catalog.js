@@ -151,7 +151,11 @@ export function parseModelRef(modelRef) {
   const alias = modelRef.slice(0, slash);
   const provider = ALIAS_TO_PROVIDER[alias];
   if (!provider) return null;
-  return { provider, alias, model: modelRef.slice(slash + 1), ref: modelRef };
+  // Route format: alias/model, or alias/model@account to pin one account (label after the last "@").
+  const rest = modelRef.slice(slash + 1);
+  const at = rest.lastIndexOf("@");
+  const account = at > 0 && at < rest.length - 1 ? rest.slice(at + 1) : null;
+  return { provider, alias, model: account ? rest.slice(0, at) : rest, account, ref: modelRef };
 }
 
 export function modelKind(modelRef) {

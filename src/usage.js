@@ -33,7 +33,7 @@ export async function getQuota(db, config, provider) {
   return main;
 }
 
-async function quotaForAccount(config, provider, row) {
+export async function quotaForAccount(config, provider, row) {
   try {
     if (provider === "commandcode") return await commandCodeQuota(config, row);
     if (provider === "opencode-go") return await openCodeGoQuota(config, row);

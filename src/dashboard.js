@@ -672,7 +672,15 @@ function usagePage(db, res, host) {
   return sendHtml(res, 200, page("Usage", body, { current: "/dashboard/usage", host }));
 }
 
-const seatName = (seat) => (seat ? providerName(parseModelRef(seat)?.provider || seat) : "—");
+const seatInfo = (seat) => {
+  const ref = parseModelRef(seat);
+  const label = ref && MODEL_CATALOG[ref.provider]?.find(([model]) => model === ref.model)?.[1];
+  return { model: label || ref?.model.split("/").at(-1) || seat, provider: providerName(ref?.provider) };
+};
+const comboSummary = (seat) => {
+  const info = seatInfo(seat);
+  return `${info.model}${seat.includes("@") ? `@${seat.split("@").at(-1)}` : ""}`;
+};
 
 // Route picker: the ordered list is built by app.js from the hidden "models" field (one route per line);
 // the pool lists every catalog model per provider, and per account for providers with several accounts.
@@ -686,12 +694,12 @@ function modelOrder(db, models) {
     const variants = [{ title: provider.name, suffix: "" }, ...(accounts.length > 1 ? accounts.map((row) => ({ title: `${provider.name} · ${row.name}`, suffix: `@${row.name}` })) : [])];
     return variants.map(({ title, suffix }) => {
       const items = llm
-        .map(([model, label]) => `<label class="route-option"><input type="checkbox" data-route="${esc(`${alias}/${model}${suffix}`)}" data-label="${esc(`${label}${suffix}`)}"><span>${esc(label)}</span><small>${esc(model)}</small></label>`)
+        .map(([model, label]) => `<label class="route-option"><input type="checkbox" data-route="${esc(`${alias}/${model}${suffix}`)}" data-label="${esc(label)}" data-provider="${esc(provider.name)}"><span>${esc(label)}</span><small>${esc(model)}</small></label>`)
         .join("");
       return `<details class="route-group"><summary>${esc(title)} <small>${llm.length} models${suffix ? " · this account only" : " · accounts in order"}</small></summary><div>${items}</div></details>`;
     });
   });
-  return `<div class="route-picker"><input type="hidden" name="models" value="${esc(models.join("\n"))}"><p class="route-title" id="route-order-label">Route order <small>first = primary, the rest are fallbacks</small></p><ol class="route-list" aria-labelledby="route-order-label"></ol><label>Add models <input type="search" class="route-filter" placeholder="Filter by name or id" autocomplete="off"></label><div class="route-pool">${groups.join("")}</div></div>`;
+  return `<div class="route-picker"><input type="hidden" name="models" value="${esc(models.join("\n"))}"><ol class="route-list" aria-label="Model seats"></ol><div class="seat-add"><select class="seat-model" aria-label="Choose an enabled model"><option value="">Choose an enabled model</option></select><button type="button" class="primary seat-add-button">Add seat</button></div><p class="seat-note">A seat in cooldown is skipped unless it is the last one. Pin a seat to an account with model@label.</p><div class="route-pool">${groups.join("")}</div></div>`;
 }
 
 function combosPage(db, res, method, rawBody, host) {
@@ -723,9 +731,7 @@ function combosPage(db, res, method, rawBody, host) {
   const combos = listCombos(db)
     .map((combo) => {
       const name = esc(combo.name);
-      const [primary, ...rest] = combo.models;
-      const order = combo.models.map((m, i) => `${i + 1}. ${m}`).join(" → ");
-      return `<details class="combo-card" name="combo-list"><summary class="combo-summary"><span class="combo-title"><b>${name}</b><small>${combo.models.length} seats · ${esc(order.replace(/^\\d+\\. /, "").replace(/\\d+\\. /g, " → "))}</small></span><span class="combo-chevron" aria-hidden="true">›</span><span class="combo-summary-actions">${esc(seatName(primary))} · ${esc(rest.map(seatName).join(", ") || "—")}</span></summary><div class="expand"><p>${esc(order)}</p><form method="post" action="/dashboard/combos"><input type="hidden" name="name" value="${name}">${modelOrder(db, combo.models)}<button class="primary">Save</button></form><form method="post" action="/dashboard/combos" data-confirm="Delete combo ${name}"><input type="hidden" name="name" value="${name}"><input type="hidden" name="action" value="delete"><button class="danger">Delete combo</button></form></div></details>`;
+      return `<details class="combo-card" name="combo-list"${combo.name === "default" ? " open" : ""}><summary class="combo-summary"><span class="combo-chevron" aria-hidden="true">›</span><span class="combo-title"><b>${name}</b><small>${combo.models.length} seats · ${esc(combo.models.map(comboSummary).join(" → "))}</small></span></summary><div class="expand"><form method="post" action="/dashboard/combos"><input type="hidden" name="name" value="${name}">${modelOrder(db, combo.models)}</form><form method="post" action="/dashboard/combos" data-confirm="Delete combo ${name}"><input type="hidden" name="name" value="${name}"><input type="hidden" name="action" value="delete"><button class="danger combo-delete">Delete combo</button></form></div></details>`;
     })
     .join("");
   const body = `${top("Combo", "Ordered model routes for automatic fallback.", `<button type="button" class="primary" data-open="new-combo">Create combo</button>`)}

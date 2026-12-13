@@ -595,6 +595,13 @@ test("dashboard pages and assets render without secrets", async () => {
     const result = await call(pathname, { key: null, headers: { Cookie: cookie } });
     assert.equal(result.response.status, 200, pathname);
     assert.doesNotMatch(result.text, /cc-key|go-key|or-key/);
+    if (pathname === "/dashboard/combos") {
+      assert.match(result.text, /class="combo-card"/);
+      assert.match(result.text, /class="seat-model"/);
+      assert.match(result.text, /seat-add-button/);
+      assert.match(result.text, /name="models"/);
+      assert.doesNotMatch(result.text, /Move .* up|Move .* down/);
+    }
   }
   for (const pathname of ["/dashboard/app.js", "/dashboard/app.css"]) {
     assert.equal((await call(pathname, { key: null })).response.status, 200, pathname);

@@ -49,6 +49,7 @@ document.addEventListener("DOMContentLoaded", () => {
       store.set("router-mini-theme", target.dataset.themeChoice);
     }
     if (target.dataset.open) document.getElementById(target.dataset.open).showModal();
+    if (target.dataset.comboDelete) target.closest(".combo-card")?.querySelector("form[data-confirm]")?.requestSubmit();
     if (target.dataset.providerAdd) {
       const form = target.closest(".provider-card")?.querySelector(".account-form");
       if (form) {
@@ -150,7 +151,6 @@ function routePicker(root) {
   const field = root.querySelector('input[name="models"]');
   const list = root.querySelector(".route-list");
   const boxes = [...root.querySelectorAll("input[data-route]")];
-  const labels = Object.fromEntries(boxes.map((box) => [box.dataset.route, box.dataset.label]));
   let routes = field.value.split("\n").map((line) => line.trim()).filter(Boolean);
   let dragFrom = -1;
   const move = (from, to) => {
@@ -167,18 +167,17 @@ function routePicker(root) {
   function render(focusIndex) {
     field.value = routes.join("\n");
     for (const box of boxes) box.checked = routes.includes(box.dataset.route);
+    for (const option of select?.options || []) option.disabled = routes.includes(option.value);
     list.replaceChildren(
       ...routes.map((route, i) => {
-        const li = el("li", { draggable: true });
-        li.append(
-          el("span", { className: "grip", textContent: "⋮⋮", title: "Drag to reorder" }),
-          el("span", { className: "num", textContent: String(i + 1) }),
-          el("span", { className: "name", textContent: labels[route] ? `${route} · ${labels[route]}` : `${route} · disabled` }),
-          button("↑", `Move ${route} up`, () => move(i, i - 1), i === 0),
-          button("↓", `Move ${route} down`, () => move(i, i + 1), i === routes.length - 1),
-          button("×", `Remove ${route}`, () => { routes.splice(i, 1); render(); }),
-        );
-        li.addEventListener("dragstart", (event) => { dragFrom = i; li.classList.add("dragging"); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", route); });
+        const li = el("li", { className: "seat-row" });
+        const grip = el("span", { className: "grip", textContent: "⋮⋮", title: "Drag to reorder", draggable: true });
+        const baseRoute = route.split("@")[0];
+        const box = boxes.find((item) => item.dataset.route.split("@")[0] === baseRoute);
+        const account = route.includes("@") ? `@${route.split("@").at(-1)}` : "Any account";
+        const modelId = route.split("/").slice(1).join("/").split("@")[0];
+        li.append(grip, el("span", { className: "num", textContent: String(i + 1) }), el("span", { className: "seat-name" }, el("b", { textContent: box?.dataset.label || modelId }), el("small", { textContent: box?.dataset.provider || route.split("/")[0] })), el("span", { className: "seat-account", textContent: account }), button("Remove", `Remove ${route}`, () => { routes.splice(i, 1); render(); }));
+        grip.addEventListener("dragstart", (event) => { dragFrom = i; li.classList.add("dragging"); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", route); });
         li.addEventListener("dragend", () => li.classList.remove("dragging"));
         li.addEventListener("dragover", (event) => { event.preventDefault(); li.classList.add("over"); });
         li.addEventListener("dragleave", () => li.classList.remove("over"));
@@ -191,6 +190,22 @@ function routePicker(root) {
       (buttons?.[focusIndex === 0 ? 1 : 0] || buttons?.[0])?.focus();
     }
   }
+  const select = root.querySelector(".seat-model");
+  if (select) {
+    const options = boxes.map((box) => {
+      const option = el("option", { value: box.dataset.route, textContent: `${box.dataset.label} · ${box.dataset.provider}` });
+      if (routes.includes(box.dataset.route)) option.disabled = true;
+      return option;
+    });
+    select.append(...options);
+    root.querySelector(".seat-add-button").addEventListener("click", () => {
+      if (!select.value || routes.includes(select.value)) return;
+      routes.push(select.value);
+      for (const option of select.options) option.disabled = routes.includes(option.value);
+      select.value = "";
+      render();
+    });
+  }
   for (const box of boxes) {
     box.addEventListener("change", () => {
       const route = box.dataset.route;
@@ -199,7 +214,7 @@ function routePicker(root) {
     });
   }
   const filter = root.querySelector(".route-filter");
-  filter.addEventListener("input", () => {
+  if (filter) filter.addEventListener("input", () => {
     const term = filter.value.trim().toLowerCase();
     for (const group of root.querySelectorAll(".route-group")) {
       let shown = 0;
@@ -213,7 +228,7 @@ function routePicker(root) {
     }
   });
   // Enter in the filter must not submit the form.
-  filter.addEventListener("keydown", (event) => { if (event.key === "Enter") event.preventDefault(); });
+  filter?.addEventListener("keydown", (event) => { if (event.key === "Enter") event.preventDefault(); });
   render();
 }
 

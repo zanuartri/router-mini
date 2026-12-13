@@ -263,14 +263,16 @@ export async function handleDashboard({ db, config, events }, req, res, url, met
   if (pathname === "/dashboard/providers/key" && method === "POST") {
     const params = new URLSearchParams(rawBody || "");
     const provider = params.get("provider") || "";
+    const label = (params.get("label") || "").trim();
     quotaCache.delete(db);
     try {
       if (params.get("action") === "remove") {
-        removeProviderApiKey(db, provider);
-        return redirect(res, `/dashboard/providers?notice=${encodeURIComponent(`Removed ${provider} key.`)}`);
+        removeProviderApiKey(db, provider, label);
+        return redirect(res, `/dashboard/providers?notice=${encodeURIComponent(`Removed ${provider}${label ? ` account ${label}` : " key"}.`)}`);
       }
-      setProviderApiKey(db, provider, params.get("key"));
-      return redirect(res, `/dashboard/providers?notice=${encodeURIComponent(`Saved ${provider} key.`)}`);
+      if (params.get("action") === "add" && !label) throw new Error("Account label is required");
+      setProviderApiKey(db, provider, params.get("key"), label);
+      return redirect(res, `/dashboard/providers?notice=${encodeURIComponent(`Saved ${provider}${label ? ` account ${label}` : " key"}.`)}`);
     } catch (error) {
       return redirect(res, `/dashboard/providers?error=${encodeURIComponent(error.message)}`);
     }
@@ -361,6 +363,9 @@ function providersPage(db, config, res, url, host) {
       const keyForm = keyed
         ? `<form method="post" action="/dashboard/providers/key"><input type="hidden" name="provider" value="${id}"><input type="password" name="key" required aria-label="API key ${name}" placeholder="New API key" autocomplete="new-password"><button class="primary">${matching.length ? "Replace key" : "Add key"}</button></form>`
         : "";
+      const accounts = keyed
+        ? `<p>Accounts (tried in this order): ${matching.length ? matching.map((row) => `<form method="post" action="/dashboard/providers/key" data-confirm="Remove account ${esc(row.name)}" style="display:inline"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="remove"><input type="hidden" name="label" value="${esc(row.name)}"><b>${esc(row.name)}</b> <button class="danger">Remove</button></form>`).join(" ") : "none"}</p><form method="post" action="/dashboard/providers/key"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><input name="label" required maxlength="40" aria-label="Account label ${name}" placeholder="Label, e.g. cmc2"><input type="password" name="key" required aria-label="New account API key ${name}" placeholder="API key" autocomplete="new-password"><button class="primary">Add account</button></form>`
+        : "";
       const actions = [
         ...matching.map(
           (row) =>
@@ -370,7 +375,7 @@ function providersPage(db, config, res, url, host) {
           ? `<form method="post" action="/dashboard/providers/key" data-confirm="Remove ${name} key"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="remove"><button class="danger">Remove key</button></form>`
           : "",
       ].join("");
-      return `<details><summary class="row"><span><b>${name}</b><small>${id} · ${(MODEL_CATALOG[id] || []).length} models</small></span><span class="${state === "Connected" ? "ok" : ""}">${state}</span>${quotaOn ? `<span data-quota="${id}" class="skeleton sk-inline" aria-label="Loading quota"></span>` : `<span data-quota="${id}">off</span>`}<span class="chev" aria-hidden="true">›</span></summary><div class="expand"><p>Aliases: ${esc(PROVIDERS[id].aliases.join(", "))}</p>${keyForm}<div class="actions">${actions}</div></div></details>`;
+      return `<details><summary class="row"><span><b>${name}</b><small>${id} · ${(MODEL_CATALOG[id] || []).length} models</small></span><span class="${state === "Connected" ? "ok" : ""}">${state}</span>${quotaOn ? `<span data-quota="${id}" class="skeleton sk-inline" aria-label="Loading quota"></span>` : `<span data-quota="${id}">off</span>`}<span class="chev" aria-hidden="true">›</span></summary><div class="expand"><p>Aliases: ${esc(PROVIDERS[id].aliases.join(", "))}</p>${accounts}${keyForm}<div class="actions">${actions}</div></div></details>`;
     })
     .join("");
   const notice = url.searchParams.get("notice");

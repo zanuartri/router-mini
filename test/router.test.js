@@ -345,6 +345,30 @@ test("a limited account is cooled down and the next account of the same provider
   }
 });
 
+test("dashboard adds, lists (no keys) and removes labelled accounts", async () => {
+  const cookie = await dashboardCookie();
+  const form = (body) =>
+    call("/dashboard/providers/key", {
+      method: "POST",
+      key: null,
+      body,
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: router.url, Cookie: cookie },
+      redirect: "manual",
+    });
+  const names = () => router.db.prepare("SELECT name FROM providers WHERE provider = 'openrouter' ORDER BY created_at, rowid").all().map((r) => r.name);
+  assert.equal((await form("provider=openrouter&action=add&label=&key=or-extra-secret")).response.headers.get("location").includes("error="), true);
+  assert.equal((await form("provider=openrouter&action=add&label=or2&key=or-extra-secret")).response.status, 303);
+  assert.deepEqual(names(), ["or", "or2"]);
+  await form("provider=openrouter&key=or-replaced");
+  assert.deepEqual(names(), ["or", "or2"]);
+  const page = await call("/dashboard/providers", { key: null, headers: { Cookie: cookie } });
+  assert.ok(page.text.includes("<b>or2</b>"));
+  assert.ok(!page.text.includes("or-extra-secret") && !page.text.includes("or-replaced"));
+  await form("provider=openrouter&action=remove&label=or2");
+  assert.deepEqual(names(), ["or"]);
+  router.db.prepare("UPDATE providers SET data = ? WHERE name = 'or'").run(JSON.stringify({ apiKey: "or-key" }));
+});
+
 test("DeepSeek, OpenRouter and embeddings pass through", async () => {
   const ds = await call("/v1/chat/completions", {
     method: "POST",

@@ -9,7 +9,7 @@ export function assertApiKeyProvider(provider) {
   }
 }
 
-// With a label: add/replace just that account, keep the others. Without: single-account behaviour (replace all).
+// With a label: add/replace just that account, keep the others. Without: replaces the first account only.
 export function setProviderApiKey(db, provider, apiKey, label) {
   assertApiKeyProvider(provider);
   const key = String(apiKey ?? "").trim();
@@ -22,7 +22,6 @@ export function setProviderApiKey(db, provider, apiKey, label) {
   if (rows.length) {
     updateProviderData(db, rows[0].id, { apiKey: key });
     db.prepare("UPDATE providers SET active = 1, updated_at = ? WHERE id = ?").run(new Date().toISOString(), rows[0].id);
-    for (const extra of rows.slice(1)) deleteProvider(db, extra.id);
     return rows[0].id;
   }
   return upsertProvider(db, provider, "apiKey", { apiKey: key }, provider);

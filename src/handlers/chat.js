@@ -5,6 +5,14 @@ import {
   streamCommandCode,
 } from "../providers/commandcode.js";
 import { buildOpenAIUpstream } from "../providers/openai.js";
+import {
+  accessToken,
+  buildChatGPTUpstream,
+  chatCompletionFromResponses,
+  readChatGPTError,
+  redactSecrets,
+  relayChatGPTStream,
+} from "../providers/chatgpt.js";
 import { credentialSecret, markModelCooldown, modelCooldownLeft, withAccounts } from "../credentials.js";
 import { getCombo, getProvider, recordUsage } from "../db.js";
 import { parseModelRef } from "../catalog.js";
@@ -74,6 +82,28 @@ async function attemptOpenAI({ db, config, provider, model, body, account }) {
   }, account, model);
 }
 
+async function attemptChatGPT({ db, config, provider, model, body, account }) {
+  return withAccounts(db, provider, async (row) => {
+    const send = async (refreshed) => {
+      const token = await accessToken(db, row, config, refreshed);
+      const built = buildChatGPTUpstream(model, body, token, row.data?.accountId, config);
+      const response = await fetchUpstream(built.url, {
+        method: "POST",
+        headers: built.headers,
+        body: JSON.stringify(built.body),
+      });
+      if (response.ok) return response;
+      const error = await readChatGPTError(response, db, row);
+      if (error.status === 401 && !refreshed) {
+        await accessToken(db, row, config, true);
+        return send(true);
+      }
+      throw error;
+    };
+    return { response: await send(false), kind: "chatgpt", row };
+  }, account, model);
+}
+
 function normalizedBody(body, stream) {
   return { ...body, stream };
 }
@@ -136,7 +166,9 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
       const result =
         parsed.provider === "commandcode"
           ? await attemptCommandCode({ db, config, provider: parsed.provider, model: parsed.model, body: payload, stream, account: parsed.account })
-          : await attemptOpenAI({ db, config, provider: parsed.provider, model: parsed.model, body: payload, account: parsed.account });
+          : parsed.provider === "chatgpt"
+            ? await attemptChatGPT({ db, config, provider: parsed.provider, model: parsed.model, body: payload, account: parsed.account })
+            : await attemptOpenAI({ db, config, provider: parsed.provider, model: parsed.model, body: payload, account: parsed.account });
       curAccount = label(parsed.provider, result.row?.name);
 
       if (result.kind === "commandcode") {
@@ -198,9 +230,12 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
       if (!stream) {
         let payloadJson;
         try {
-          payloadJson = await result.response.json();
+          payloadJson =
+            result.kind === "chatgpt"
+              ? await chatCompletionFromResponses(result.response, parsed.model)
+              : await result.response.json();
         } catch {
-          throw new UpstreamError(502, `[${parsed.provider}] upstream returned invalid JSON`, parsed.provider, true);
+          throw new UpstreamError(502, `[${parsed.provider}] upstream returned invalid data`, parsed.provider, true);
         }
         logAttempt(db, { account: curAccount,
           provider: parsed.provider,
@@ -218,14 +253,12 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
       sseHeaders(res);
       let usage = null;
       try {
-        await relayOpenAIStream(
-          result.response,
-          res,
-          (u) => {
-            usage = u;
-          },
-          () => traceMeta(parsed, i, usage, started),
-        );
+        const onUsage = (u) => {
+          usage = u;
+        };
+        const onDone = () => traceMeta(parsed, i, usage, started);
+        if (result.kind === "chatgpt") await relayChatGPTStream(result.response, res, parsed.model, onUsage, onDone);
+        else await relayOpenAIStream(result.response, res, onUsage, onDone);
         logAttempt(db, { account: curAccount,
           provider: parsed.provider,
           model: parsed.model,
@@ -253,7 +286,7 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
     } catch (error) {
       lastError = error;
       curAccount = label(parsed.provider, error?.account) ?? curAccount;
-      if (combo) markModelCooldown(parsed.provider, parsed.model, error.status || 502, parsed.account);
+      if (combo) markModelCooldown(parsed.provider, parsed.model, error.status || 502, parsed.account, error.resetsAtMs);
       logAttempt(db, { account: curAccount,
         provider: parsed.provider,
         model: parsed.model,
@@ -292,13 +325,17 @@ export async function testModel({ db, config, provider, model, account = null })
     const result =
       provider === "commandcode"
         ? await attemptCommandCode({ db, config, provider, model, body, stream: false, account })
-        : await attemptOpenAI({ db, config, provider, model, body, account });
+        : provider === "chatgpt"
+          ? await attemptChatGPT({ db, config, provider, model, body, account })
+          : await attemptOpenAI({ db, config, provider, model, body, account });
     if (result.kind === "commandcode") await commandCodeOnce(result.response, model, () => {});
+    else if (result.kind === "chatgpt") await chatCompletionFromResponses(result.response, model);
     else await result.response.json();
     return { ok: true, ms: Date.now() - started, message: "Passed" };
   } catch (error) {
     let message = String(error?.message || error);
     for (const row of getProvider(db, provider, { activeOnly: false })) {
+      message = redactSecrets(db, row, message);
       const secret = credentialSecret(row);
       if (secret) message = message.split(secret).join("***");
     }

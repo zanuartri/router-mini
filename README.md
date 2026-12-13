@@ -49,7 +49,7 @@ node src/cli.js providers add openrouter --key-file path/to/openrouter-key
 node src/cli.js providers remove deepseek
 ```
 
-Accepted provider ids: `commandcode`, `opencode-go`, `deepseek`, `openrouter`.
+Accepted provider ids: `commandcode`, `opencode-go`, `deepseek`, `openrouter`, `chatgpt` (OAuth; added from the Providers page only).
 
 ### Multiple accounts per provider
 
@@ -62,9 +62,12 @@ an unknown label is an error. When all accounts are exhausted, normal combo fall
 takes over.
 
 Cooldowns are partial: 429/402/403 park that model on that account, while 401 parks the
-whole account. 429/402 last 10 minutes, 401/403 last 60 minutes. They live only in
-memory and disappear on restart. With a single configured account, account cooldown is
-skipped and the error goes straight to combo fallback.
+whole account. 429/402 last 10 minutes, 401/403 last 60 minutes. API-key cooldowns live
+only in memory and disappear on restart. With a single configured account, account cooldown is
+skipped and the error goes straight to combo fallback. ChatGPT 429 `usage_limit_reached`
+is different: the full `resets_at` / `resets_in_seconds` / retry-after reset is used (normally
+about five hours), and the parked account/model is persisted so the dashboard can show the
+remaining limit after a restart.
 
 Model ids keep the 9router aliases:
 
@@ -74,8 +77,43 @@ Model ids keep the 9router aliases:
 | `ocg/` | OpenCode Go |
 | `ds/` | DeepSeek |
 | `or/` or `openrouter/` | OpenRouter |
+| `cg/` or `chatgpt/` | ChatGPT (OAuth / Codex backend) |
 
-Example: `cmc/deepseek/deepseek-v4-flash`, `ocg/glm-5.3`, `ds/deepseek-chat`.
+Example: `cmc/deepseek/deepseek-v4-flash`, `ocg/glm-5.3`, `ds/deepseek-chat`,
+`cg/gpt-6-luna`. To pin one ChatGPT account, use `cg/gpt-6-luna@label`.
+
+### ChatGPT OAuth (Codex subscription)
+
+ChatGPT is opt-in: nothing is enabled until you open **Providers → ChatGPT → Connect ChatGPT**
+and complete the browser login. router-mini runs its own Codex-style PKCE (S256) flow, using the
+public Codex client id `app_EMoamEEZ73f0CkXaXp7hrann`, `scope=openid profile email offline_access`,
+and a loopback callback at `http://localhost:1455/auth/callback` bound to `127.0.0.1`.
+The browser is opened automatically; set `ROUTER_MINI_CHATGPT_OPEN_BROWSER=0` to copy the URL
+manually instead. `ROUTER_MINI_CHATGPT_CALLBACK_PORT` changes the callback port (0 asks the OS
+for a free port). Do not point two OAuth clients at the same ChatGPT account: refresh-token
+rotation can invalidate both sessions.
+
+Each account is stored as a labelled provider row. The email and `ChatGPT-Account-ID` come from
+the id token and are used for account selection and multi-account routing. Tokens are encrypted
+with AES-256-GCM using a key derived from router-mini's local session secret; the SQLite file,
+WAL and SHM files are restricted to the current user (on Windows via `icacls /inheritance:r`,
+elsewhere `chmod 0600`). The database directory is created `0700`. This protects against casual
+local reads, but the key lives in the same database, so it is not a substitute for OS-level disk
+or account security. Token values are never logged or shown in the dashboard.
+
+Access-token refresh is single-flight per account and writes rotated access, refresh and id
+tokens in one row update. If OpenAI rejects the refresh token, the account is disabled and
+shown as **Reconnect** in the Providers table. A 429 `usage_limit_reached` parks only the
+affected account/model until the upstream reset time (about five hours); a combo moves to its
+next seat immediately, and the dashboard shows the remaining limit in minutes.
+
+This provider talks to OpenAI's private Codex backend (`https://chatgpt.com/backend-api/codex/responses`)
+with a public Codex client id. Those endpoints, headers, models and client id can change or be
+blocked by OpenAI policy without notice; the static model list (`gpt-6-luna` and known backend
+models) can be extended in Models. Configure alternate URLs only with the environment variables
+`ROUTER_MINI_CHATGPT_AUTHORIZE_URL`, `ROUTER_MINI_CHATGPT_TOKEN_URL`,
+`ROUTER_MINI_CHATGPT_RESPONSES_URL`, `ROUTER_MINI_CHATGPT_USAGE_URL` and
+`ROUTER_MINI_CHATGPT_MODELS_URL`.
 
 ### Importing from 9router (optional)
 
@@ -244,8 +282,9 @@ The server keeps running until that window is closed or the process is stopped.
 - Do not expose port 20129 through a proxy, tunnel or port forward. There is no TLS,
   and loopback-only checks are not a substitute for network access control.
 - Change the dashboard password before first use. `1234` is a well-known default.
-- Provider keys are stored in plaintext in the local SQLite database; client keys are
-  stored as SHA-256 hashes. Protect the data directory and never commit it.
+- API-provider keys are stored in plaintext in the local SQLite database; ChatGPT OAuth
+  tokens are encrypted at rest with a locally derived key and both are protected by file ACLs.
+  Client keys are stored as SHA-256 hashes. Protect the data directory and never commit it.
 - Request/response content is not logged. Usage rows contain provider, model, status,
   token counts and upstream error text. The SSE route map carries no prompts or keys.
 - Traffic to providers goes directly from this machine and is visible to each provider.
@@ -256,9 +295,10 @@ The server keeps running until that window is closed or the process is stopped.
 npm test
 ```
 
-Tests use local fake upstream servers; they cover translation, streaming, tools, combos
-and fallback, embeddings, auth, dashboard origin checks, playground streaming
-and quota caching.
+Tests use local fake upstream servers and a temporary data directory; they cover translation,
+streaming, tools, combos and fallback, embeddings, auth, dashboard origin checks, playground
+streaming, quota caching, and the ChatGPT flow (PKCE/state, token rotation, five-hour reset,
+multi-account failover, Responses→chat.completions) without real OAuth or network calls.
 
 ## License
 

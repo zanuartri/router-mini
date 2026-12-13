@@ -19,6 +19,15 @@ function portFrom(env) {
   return port;
 }
 
+function callbackPortFrom(env) {
+  const raw = envOr(env, "ROUTER_MINI_CHATGPT_CALLBACK_PORT", "1455");
+  const port = Number(raw);
+  if (!/^\d+$/.test(raw) || !Number.isInteger(port) || port < 0 || port > 65535) {
+    throw new Error(`Invalid ROUTER_MINI_CHATGPT_CALLBACK_PORT: "${raw}" (expected a port from 0 to 65535)`);
+  }
+  return port;
+}
+
 export function createConfig(env = process.env) {
   const dataDir = path.resolve(
     envOr(env, "ROUTER_MINI_DATA_DIR", path.join(env.LOCALAPPDATA || os.homedir(), "router-mini")),
@@ -34,6 +43,19 @@ export function createConfig(env = process.env) {
       "opencode-zen": envOr(env, "ROUTER_MINI_OPENCODE_ZEN_ROOT", "https://opencode.ai/zen"),
       deepseek: envOr(env, "ROUTER_MINI_DEEPSEEK_BASE_URL", "https://api.deepseek.com"),
       openrouter: envOr(env, "ROUTER_MINI_OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
+    },
+    chatgpt: {
+      authorizeUrl: envOr(env, "ROUTER_MINI_CHATGPT_AUTHORIZE_URL", "https://auth.openai.com/oauth/authorize"),
+      tokenUrl: envOr(env, "ROUTER_MINI_CHATGPT_TOKEN_URL", "https://auth.openai.com/oauth/token"),
+      responsesUrl: envOr(
+        env,
+        "ROUTER_MINI_CHATGPT_RESPONSES_URL",
+        "https://chatgpt.com/backend-api/codex/responses",
+      ),
+      usageUrl: envOr(env, "ROUTER_MINI_CHATGPT_USAGE_URL", "https://chatgpt.com/backend-api/wham/usage"),
+      modelsUrl: envOr(env, "ROUTER_MINI_CHATGPT_MODELS_URL", "https://chatgpt.com/backend-api/codex/models"),
+      callbackPort: callbackPortFrom(env),
+      openBrowser: envOr(env, "ROUTER_MINI_CHATGPT_OPEN_BROWSER", "1") !== "0",
     },
   };
 }

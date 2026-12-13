@@ -3,6 +3,7 @@ import { getProvider, updateProviderData, upsertProvider, deleteProvider, getMet
 import { MODEL_CATALOG, parseModelRef } from "./catalog.js";
 
 export const API_KEY_PROVIDERS = ["deepseek", "openrouter", "commandcode", "opencode-go"];
+export const MANAGED_PROVIDERS = [...API_KEY_PROVIDERS, "chatgpt"];
 
 export function assertApiKeyProvider(provider) {
   if (!API_KEY_PROVIDERS.includes(provider)) {
@@ -31,6 +32,12 @@ export function setProviderApiKey(db, provider, apiKey, label) {
 export function removeProviderApiKey(db, provider, label) {
   assertApiKeyProvider(provider);
   for (const row of getProvider(db, provider, { activeOnly: false })) if (!label || row.name === label) deleteProvider(db, row.id);
+}
+
+export function assertManagedProvider(provider) {
+  if (!MANAGED_PROVIDERS.includes(provider)) {
+    throw new Error(`Unsupported provider: ${provider || "(missing)"}`);
+  }
 }
 
 export function readKeyFile(file) {
@@ -99,7 +106,7 @@ export function loadCustomModels(db) {
 }
 
 export function addCustomModel(db, provider, id, label) {
-  assertApiKeyProvider(provider);
+  assertManagedProvider(provider);
   const model = String(id || "").trim();
   if (!/^[\w./:@-]{1,100}$/.test(model)) throw new Error("Model id looks invalid.");
   if ((MODEL_CATALOG[provider] || []).some((entry) => entry[0] === model)) throw new Error("That model is already listed.");

@@ -1,13 +1,14 @@
 import fs from "node:fs";
 import { createApiKey, getDashboardSession, isValidPassword, listApiKeys, revokeApiKey, signSession } from "./auth.js";
-import { deleteCombo, getMeta, listCombos, listProviders, recentUsage, setCombo, setMeta, setProviderActive, usageSince } from "./db.js";
+import { deleteCombo, deleteProvider, getMeta, listCombos, listProviders, recentUsage, setCombo, setMeta, setProviderActive, usageSince } from "./db.js";
 import { MODEL_CATALOG, PROVIDERS, parseModelRef } from "./catalog.js";
 import { allQuotas } from "./usage.js";
-import { API_KEY_PROVIDERS, addCustomModel, assertApiKeyProvider, enabledModels, removeProviderApiKey, setProviderApiKey, setProviderEnabledModels } from "./providerAdmin.js";
+import { API_KEY_PROVIDERS, MANAGED_PROVIDERS, addCustomModel, assertManagedProvider, enabledModels, removeProviderApiKey, setProviderApiKey, setProviderEnabledModels } from "./providerAdmin.js";
 import { quotaForAccount } from "./usage.js";
 import { errorPayload } from "./errors.js";
 import { cooldownLeft, modelCooldownLeft } from "./credentials.js";
 import { sameOrigin } from "./net.js";
+import { startChatgptLogin } from "./oauth/chatgpt.js";
 import { handleChat, testModel } from "./handlers/chat.js";
 import { clientSeenRecently } from "./events.js";
 
@@ -263,6 +264,26 @@ export async function handleDashboard({ db, config, events }, req, res, url, met
   if (pathname === "/dashboard/playground" && method === "GET") return playgroundPage(db, res, host);
   if (pathname === "/dashboard/playground/chat" && method === "POST") return playgroundChat({ db, config, events }, req, res, rawBody);
   if (pathname === "/dashboard/providers") return providersPage(db, config, res, url, host);
+  if (pathname === "/dashboard/providers/chatgpt/connect" && method === "GET") {
+    try {
+      const authorizeUrl = await startChatgptLogin(db, config, {
+        label: url.searchParams.get("label"),
+        appPort: req.socket.localPort,
+      });
+      return redirect(res, authorizeUrl);
+    } catch (error) {
+      return redirect(res, `/dashboard/providers?error=${encodeURIComponent(error.message)}`);
+    }
+  }
+  if (pathname === "/dashboard/providers/chatgpt/remove" && method === "POST") {
+    const params = new URLSearchParams(rawBody || "");
+    const label = (params.get("label") || "").trim();
+    for (const row of listProviders(db).filter((item) => item.provider === "chatgpt" && (!label || item.name === label))) {
+      deleteProvider(db, row.id);
+    }
+    quotaCache.delete(db);
+    return redirect(res, `/dashboard/providers?notice=${encodeURIComponent(`Removed ChatGPT${label ? ` account ${label}` : " accounts"}.`)}`);
+  }
   if (pathname === "/dashboard/providers/key" && method === "POST") {
     const params = new URLSearchParams(rawBody || "");
     const provider = params.get("provider") || "";
@@ -284,7 +305,7 @@ export async function handleDashboard({ db, config, events }, req, res, url, met
     const params = new URLSearchParams(rawBody || "");
     const provider = params.get("provider") || "";
     try {
-      assertApiKeyProvider(provider);
+      assertManagedProvider(provider);
       if (params.get("action") === "add") {
         addCustomModel(db, provider, params.get("model"), params.get("label"));
         return redirect(res, `/dashboard/providers?notice=${encodeURIComponent(`Added ${params.get("model")} to ${provider}.`)}`);
@@ -300,13 +321,14 @@ export async function handleDashboard({ db, config, events }, req, res, url, met
     if (!sameOrigin(req, req.socket.localPort)) return sendData(res, 403, errorPayload(403, "Cross-origin requests are not allowed"));
     const params = new URLSearchParams(rawBody || "");
     const provider = params.get("provider") || "";
-    if (!API_KEY_PROVIDERS.includes(provider)) return sendData(res, 400, { ok: false, message: "Unknown provider." });
+    if (!MANAGED_PROVIDERS.includes(provider)) return sendData(res, 400, { ok: false, message: "Unknown provider." });
     // One test per provider at a time: tests spend real (small) credit.
     if (testsRunning.has(provider)) return sendData(res, 429, { ok: false, message: "A test is already running for this provider." });
     testsRunning.add(provider);
     try {
       const account = params.get("account") || null;
       if (params.get("kind") === "key") {
+        if (!API_KEY_PROVIDERS.includes(provider)) return sendData(res, 400, { ok: false, message: "OAuth accounts have no key to test." });
         const row = listProviders(db).find((item) => item.provider === provider && item.name === account);
         if (!row) return sendData(res, 404, { ok: false, message: "Account not found." });
         const started = Date.now();
@@ -339,7 +361,7 @@ export async function handleDashboard({ db, config, events }, req, res, url, met
 
 function providerState(rows, id) {
   const matching = rows.filter((row) => row.provider === id);
-  if (!matching.length) return "Key required";
+  if (!matching.length) return id === "chatgpt" ? "Not connected" : "Key required";
   return matching.some((row) => row.active) ? "Connected" : "Disabled";
 }
 
@@ -405,19 +427,25 @@ function providersPage(db, config, res, url, host) {
       const state = providerState(rows, id);
       const matching = rows.filter((row) => row.provider === id);
       const name = esc(providerName(id));
-      const keyed = API_KEY_PROVIDERS.includes(id);
+      const oauth = id === "chatgpt";
+      const keyed = API_KEY_PROVIDERS.includes(id) || oauth;
+      const limitLeft = (row) => Math.max(0, cooldownLeft(row), ...Object.values(row.data?.modelCooldowns || {}).map(Number));
       const wait = (row) => {
-        const min = Math.ceil(cooldownLeft(row) / 60000);
-        return !row.active ? "Disabled" : min ? `Cooldown · ${min} min` : "Active";
+        const min = Math.ceil(limitLeft(row) / 60000);
+        if (!row.active) return row.data?.needsReconnect ? "Reconnect" : "Disabled";
+        if (oauth && min) return `Limit · ${min} min`;
+        return min ? `Cooldown · ${min} min` : "Active";
       };
       const accountRows = matching
         .map(
           (row) =>
-            `<tr><td>${esc(row.name)}</td><td>${wait(row)}</td><td data-account-quota="${id}|${esc(row.name)}" class="quota-cell">${quotaOn ? "…" : "off"}</td><td class="acts"><button type="button" class="mini" data-test="key" data-provider="${id}" data-account="${esc(row.name)}">Test key</button><span class="test-out" role="status"></span><form method="post" action="/dashboard/providers/key" data-confirm="Remove account ${esc(row.name)}"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="remove"><input type="hidden" name="label" value="${esc(row.name)}"><button class="danger mini">Remove</button></form></td></tr>`,
+            `<tr><td>${esc(row.name)}</td><td>${wait(row)}</td><td data-account-quota="${id}|${esc(row.name)}" class="quota-cell">${oauth ? esc(row.data?.email || "OAuth") : quotaOn ? "…" : "off"}</td><td class="acts">${oauth ? "" : `<button type="button" class="mini" data-test="key" data-provider="${id}" data-account="${esc(row.name)}">Test key</button><span class="test-out" role="status"></span>`}<form method="post" action="${oauth ? "/dashboard/providers/chatgpt/remove" : "/dashboard/providers/key"}" data-confirm="Remove account ${esc(row.name)}"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="remove"><input type="hidden" name="label" value="${esc(row.name)}"><button class="danger mini">Remove</button></form></td></tr>`,
         )
         .join("");
       const accounts = keyed
-        ? `<table class="accounts"><caption>Accounts, tried in this order</caption><thead><tr><th>Label</th><th>Status</th><th>Quota</th><th></th></tr></thead><tbody>${accountRows || '<tr><td colspan="4">No accounts yet.</td></tr>'}</tbody></table><form class="account-add" method="post" action="/dashboard/providers/key"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><label>Label<input name="label" required maxlength="40" placeholder="e.g. cmc2"></label><label>API key<input type="password" name="key" required placeholder="Paste key" autocomplete="new-password"></label><button class="primary">Add account</button></form>`
+        ? `<table class="accounts"><caption>Accounts, tried in this order</caption><thead><tr><th>Label</th><th>Status</th><th>${oauth ? "Account" : "Quota"}</th><th></th></tr></thead><tbody>${accountRows || '<tr><td colspan="4">No accounts yet.</td></tr>'}</tbody></table>${oauth
+            ? `<form class="account-add" method="get" action="/dashboard/providers/chatgpt/connect"><label>Label<input name="label" required maxlength="40" placeholder="e.g. luna-main"></label><button class="primary">Connect ChatGPT</button></form>`
+            : `<form class="account-add" method="post" action="/dashboard/providers/key"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><label>Label<input name="label" required maxlength="40" placeholder="e.g. cmc2"></label><label>API key<input type="password" name="key" required placeholder="Paste key" autocomplete="new-password"></label><button class="primary">Add account</button></form>`}`
         : "";
       const enabledSet = enabledModels(db);
       const accountPick =

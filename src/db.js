@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -69,11 +70,27 @@ function pruneRemovedProviders(db) {
   }
 }
 
+function restrictFileAccess(file) {
+  if (!fs.existsSync(file)) return;
+  try {
+    if (process.platform === "win32") {
+      const who = spawnSync("whoami", [], { encoding: "utf8" });
+      const user = who.status === 0 ? who.stdout.trim() : null;
+      if (user) spawnSync("icacls", [file, "/inheritance:r", "/grant:r", `${user}:(F)`], { stdio: "ignore" });
+    } else {
+      fs.chmodSync(file, 0o600);
+    }
+  } catch {
+    // The directory is still 0700; note the platform limitation in the README.
+  }
+}
+
 export function openDb(dbPath) {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(dbPath);
   db.exec("PRAGMA journal_mode=WAL;");
   db.exec(SCHEMA);
+  for (const file of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) restrictFileAccess(file);
   try {
     db.exec("ALTER TABLE usage_log ADD COLUMN account TEXT");
   } catch {

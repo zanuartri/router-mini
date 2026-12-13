@@ -31,6 +31,14 @@ export const PROVIDERS = {
     format: "openai",
     quota: true,
   },
+  chatgpt: {
+    id: "chatgpt",
+    name: "ChatGPT (OAuth)",
+    aliases: ["chatgpt", "cg"],
+    authType: "oauth",
+    format: "responses",
+    quota: false,
+  },
 };
 
 export const ALIAS_TO_PROVIDER = Object.fromEntries(
@@ -197,6 +205,16 @@ export const MODEL_CATALOG = {
     ["deepseek-v4-flash-vision-exp", "DeepSeek V4 Flash Vision", 128000, 64000],
     ["deepseek-chat", "DeepSeek V3.2 Chat", 128000, 64000],
     ["deepseek-reasoner", "DeepSeek V3.2 Reasoner", 128000, 64000],
+  ],
+  chatgpt: [
+    ["gpt-6-luna", "GPT 6 Luna", 200000, 64000],
+    ["gpt-6-luna[1m]", "GPT 6 Luna (1M)", 1000000, 64000],
+    ["gpt-6.2-sol", "GPT 6.2 Sol", 200000, 64000],
+    ["gpt-6.2-astra", "GPT 6.2 Astra", 200000, 64000],
+    ["gpt-5.6-luna", "GPT 5.6 Luna", 200000, 64000],
+    ["gpt-5.6-sol", "GPT 5.6 Sol", 200000, 64000],
+    ["gpt-5.6-terra", "GPT 5.6 Terra", 200000, 64000],
+    ["gpt-6-sol", "GPT 6 Sol", 200000, 64000],
   ],
   openrouter: [
     ["openai/text-embedding-3-large", "OpenAI Text Embedding 3 Large", null, null, "embedding"],

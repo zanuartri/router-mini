@@ -42,6 +42,23 @@ document.addEventListener("DOMContentLoaded", () => {
       store.set("router-mini-theme", target.dataset.themeChoice);
     }
     if (target.dataset.open) document.getElementById(target.dataset.open).showModal();
+    if (target.dataset.providerAdd) {
+      const form = target.closest(".provider-card")?.querySelector(".account-form");
+      if (form) {
+        form.hidden = !form.hidden;
+        target.setAttribute("aria-expanded", String(!form.hidden));
+        if (!form.hidden) form.querySelector('input[name="label"]')?.focus();
+      }
+    }
+    if (target.dataset.providerAdd) {
+      const card = target.closest(".provider-card");
+      const form = card?.querySelector(".account-form");
+      if (form) {
+        form.hidden = !form.hidden;
+        target.setAttribute("aria-expanded", String(!form.hidden));
+        if (!form.hidden) form.querySelector('input[name="label"]')?.focus();
+      }
+    }
     if (target.id === "key-visibility") {
       const input = $("#secret");
       const show = input.type === "password";

@@ -438,7 +438,6 @@ function dashboardPage(db, events, res, host) {
 
 // One provider as the legacy <details> block. Kept as a function so the page can place ChatGPT and the API-key providers separately.
 function renderProviderDetails(id, rows, quotaOn, db) {
-    const state = providerState(rows, id);
     const matching = rows.filter((row) => row.provider === id);
     const name = esc(providerName(id));
     const oauth = id === "chatgpt";
@@ -480,10 +479,18 @@ function renderProviderDetails(id, rows, quotaOn, db) {
       ? `<form method="post" action="/dashboard/providers/toggle"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="active" value="${anyActive ? "0" : "1"}"><button>${anyActive ? "Disable provider" : "Enable provider"}</button></form>`
       : "";
     const enabledCount = (MODEL_CATALOG[id] || []).filter(([model, , , , type]) => (type || "llm") === "llm" && enabledModels(db).has(`${id}|${model}`)).length;
-    return `<details class="${oauth ? "oauth-provider" : ""}"><summary class="row"><span><b>${name}</b><small>${oauth ? `OAuth · ${matching.length} accounts · ${enabledCount} of ${(MODEL_CATALOG[id] || []).filter((entry) => (entry[4] || "llm") === "llm").length} models enabled` : `${id} · ${(MODEL_CATALOG[id] || []).length} models`}</small></span><span class="${state === "Connected" ? "ok" : ""}">${state}</span>${quotaOn ? `<span data-quota="${id}" class="skeleton sk-inline" aria-label="Loading quota"></span>` : `<span data-quota="${id}">off</span>`}<span class="chev" aria-hidden="true">›</span></summary><div class="expand"><div class="expand-head"><small>Aliases: ${esc(PROVIDERS[id].aliases.join(", "))}</small>${toggle}</div>${accounts}${modelsSection}</div></details>`;
+    const totalModels = (MODEL_CATALOG[id] || []).filter((entry) => (entry[4] || "llm") === "llm").length;
+    const subtitle = oauth ? `OAuth · ${matching.length} accounts · ${enabledCount} of ${totalModels} models enabled` : matching.length ? `API key · ${matching.length} accounts · ${enabledCount} of ${totalModels} models enabled` : "API key · No accounts yet";
+    const accountForm = oauth ? "" : `<form class="account-add" method="post" action="/dashboard/providers/key"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><label>Label<input name="label" required maxlength="40" placeholder="e.g. cmc2"></label><label>API key<input type="password" name="key" required placeholder="Paste key" autocomplete="new-password"></label><button class="primary">Add account</button></form>`;
+    const accountsContent = oauth ? accounts : accounts.slice(0, accounts.indexOf('<form class="account-add"'));
+    const addForm = accountForm ? `<div class="account-form"${matching.length ? " hidden" : ""}>${accountForm}</div>` : "";
+    const bodyQuota = `${quotaOn ? `<span data-quota="${id}" class="skeleton sk-inline" aria-label="Loading quota"></span>` : `<span data-quota="${id}">off</span>`}`;
+    const headerAdd = oauth ? "" : `<button class="pc-add" type="button" data-provider-add="${id}" aria-expanded="${matching.length ? "false" : "true"}">Add account</button>`;
+    const header = `<header class="pc-head"><div class="pc-title"><b>${name}</b><small>${subtitle}</small></div>${headerAdd}${bodyQuota}</header>`;
+    return `<section class="provider-card${oauth ? " oauth-provider" : " api-provider"}">${header}<div class="pc-body"><div class="expand-head"><small>Aliases: ${esc(PROVIDERS[id].aliases.join(", "))}</small>${toggle}</div>${accountsContent}${addForm}${modelsSection}</div></section>`;
 }
 
-function providersPage(db, config, res, url, host) {
+export function providersPage(db, config, res, url, host) {
   const chatgptLogin = url.searchParams.get("chatgpt_login");
   if (chatgptLogin) {
     let callback = "http://localhost:1455/auth/callback";
@@ -501,15 +508,14 @@ function providersPage(db, config, res, url, host) {
   const quotaOn = quotaSettings(db).enabled;
   const ids = Object.keys(PROVIDERS);
   const oauthHtml = ids.includes("chatgpt") ? renderProviderDetails("chatgpt", rows, quotaOn, db) : "";
-  const OAUTH_OPEN = '<details class="oauth-provider">';
-  const chatgpt = oauthHtml ? oauthHtml.slice(OAUTH_OPEN.length, -"</details>".length) : "";
+  const chatgpt = oauthHtml;
   const apiProviders = ids.filter((id) => id !== "chatgpt").map((id) => renderProviderDetails(id, rows, quotaOn, db)).join("");
   const notice = url.searchParams.get("notice");
   const error = url.searchParams.get("error");
   const body = `${pageTop("Providers", "Connect accounts and choose which models are available in Combo.")}
 
   ${chatgpt ? `<section class="providers-oauth"><h2 class="subhead">ChatGPT (OAuth)</h2><div class="provider-cards">${chatgpt}</div></section>` : ""}
-  <h2 class="subhead">Provider limits &amp; balances</h2>${quotaSettingsForm(db)}${quotaGrid(db)}<h2 class="subhead">API-key providers</h2><div class="provider-cards">${apiProviders}</div>
+  <h2 class="subhead providers-heading">Provider limits &amp; balances</h2>${quotaSettingsForm(db)}${quotaGrid(db)}<h2 class="subhead providers-heading">API-key providers</h2><div class="provider-cards">${apiProviders}</div>
   <p class="foot">Secrets stay in ${esc(config.dataDir)}. Import connections once with <code>npm run import</code>.</p>`;
   const flash = notice ? { ok: true, message: notice } : error ? { ok: false, message: error } : null;
   return sendHtml(res, 200, page("Providers", body, { current: "/dashboard/providers", host, flash }));

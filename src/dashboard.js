@@ -452,7 +452,6 @@ function providersPage(db, config, res, url, host) {
   const rows = listProviders(db);
   const quotaOn = quotaSettings(db).enabled;
   const details = Object.keys(PROVIDERS)
-    .filter((id) => id !== "chatgpt")
     .map((id) => {
       const state = providerState(rows, id);
       const matching = rows.filter((row) => row.provider === id);
@@ -495,15 +494,15 @@ function providersPage(db, config, res, url, host) {
       const toggle = matching.length
         ? `<form method="post" action="/dashboard/providers/toggle"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="active" value="${anyActive ? "0" : "1"}"><button>${anyActive ? "Disable provider" : "Enable provider"}</button></form>`
         : "";
-      return `<details><summary class="row"><span><b>${name}</b><small>${id} · ${(MODEL_CATALOG[id] || []).length} models</small></span><span class="${state === "Connected" ? "ok" : ""}">${state}</span>${quotaOn ? `<span data-quota="${id}" class="skeleton sk-inline" aria-label="Loading quota"></span>` : `<span data-quota="${id}">off</span>`}<span class="chev" aria-hidden="true">›</span></summary><div class="expand"><div class="expand-head"><small>Aliases: ${esc(PROVIDERS[id].aliases.join(", "))}</small>${toggle}</div>${accounts}${modelsSection}</div></details>`;
+      const enabledCount = (MODEL_CATALOG[id] || []).filter(([model, , , , type]) => (type || "llm") === "llm" && enabledModels(db).has(`${id}|${model}`)).length;
+      return `<details class="${oauth ? "oauth-provider" : ""}"><summary class="row"><span><b>${name}</b><small>${oauth ? `OAuth · ${matching.length} accounts · ${enabledCount} of ${(MODEL_CATALOG[id] || []).filter((entry) => (entry[4] || "llm") === "llm").length} models enabled` : `${id} · ${(MODEL_CATALOG[id] || []).length} models`}</small></span><span class="${state === "Connected" ? "ok" : ""}">${state}</span>${quotaOn ? `<span data-quota="${id}" class="skeleton sk-inline" aria-label="Loading quota"></span>` : `<span data-quota="${id}">off</span>`}<span class="chev" aria-hidden="true">›</span></summary><div class="expand"><div class="expand-head"><small>Aliases: ${esc(PROVIDERS[id].aliases.join(", "))}</small>${toggle}</div>${accounts}${modelsSection}</div></details>`;
     })
     .join("");
   const notice = url.searchParams.get("notice");
   const error = url.searchParams.get("error");
-  const oauthProvider = Object.keys(PROVIDERS).find((id) => id === "chatgpt");
-  const chatgpt = `<details class="oauth-provider"><summary class="row"><span><b>ChatGPT</b><small>OAuth</small></span><span>${providerState(rows, oauthProvider)}</span><span>—</span><span class="chev" aria-hidden="true">›</span></summary><div class="expand"><div class="chatgpt-card-head"><div><h2>ChatGPT</h2><p>OAuth · ${providerState(rows, oauthProvider)}</p></div></div>${rows.some((row) => row.provider === oauthProvider) ? `<p class="oauth-account-note">${rows.filter((row) => row.provider === oauthProvider).length} account${rows.filter((row) => row.provider === oauthProvider).length === 1 ? "" : "s"} connected</p>` : `<p class="oauth-empty">No accounts yet.</p>`}<form class="account-add" data-chatgpt-connect method="get" action="/dashboard/providers/chatgpt/connect"><label>Label<input name="label" required maxlength="40" placeholder="e.g. luna-main"></label><button class="primary">Connect ChatGPT</button></form><p class="chatgpt-risk">Uses a private ChatGPT endpoint. It may change or be blocked.</p></div></details>`;
-  const apiProviders = details;
-  const body = `${top("Providers", "Model connections and quotas.", quotaOn ? `<button type="button" id="check-quota">Check quota</button>` : "")}
+  const chatgpt = Object.keys(PROVIDERS).includes("chatgpt") ? details.split('<details class="oauth-provider">')[1]?.split("</details>")[0] : "";
+  const apiProviders = details.replace(chatgpt ? `<details class="oauth-provider">${chatgpt}</details>` : "", "");
+  const body = `${top("Providers", "Connect accounts and choose which models are available in Combo.", quotaOn ? `<button type="button" id="check-quota">Check quota</button>` : "")}
 
   ${chatgpt ? `<section class="providers-oauth"><h2 class="subhead">ChatGPT (OAuth)</h2><div class="provider-cards">${chatgpt}</div></section>` : ""}
   <h2 class="subhead">Provider limits &amp; balances</h2>${quotaSettingsForm(db)}${quotaGrid(db)}<h2 class="subhead">API-key providers</h2><div class="provider-cards">${apiProviders}</div>

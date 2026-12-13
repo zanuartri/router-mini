@@ -7,9 +7,10 @@ import { shouldFallback, UpstreamError } from "../errors.js";
 export const CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
 export const SCOPE = "openid profile email offline_access api.connectors.read api.connectors.invoke";
 export const CALLBACK_PATH = "/auth/callback";
+export const CHATGPT_CLI_VERSION = "0.167.1";
 
 const ORIGINATOR = "codex_cli_rs";
-const CLI_VERSION = "0.167.1";
+const CLI_VERSION = CHATGPT_CLI_VERSION;
 const REFRESH_LEAD_MS = 10 * 60 * 1000;
 const TOKEN_TIMEOUT_MS = 20_000;
 const AAD = Buffer.from("router-mini:chatgpt:token:v1");

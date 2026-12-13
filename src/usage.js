@@ -1,4 +1,6 @@
 import { getProvider } from "./db.js";
+import { accessToken, CHATGPT_CLI_VERSION } from "./providers/chatgpt.js";
+import { cooldownLeft } from "./credentials.js";
 
 const QUOTA_NAMES = { rolling: "Rolling", weekly: "Weekly", monthly: "Monthly" };
 
@@ -25,20 +27,21 @@ export async function getQuota(db, config, provider) {
   if (!rows.length) {
     return { provider, ok: false, message: "No credentials configured." };
   }
-  const results = await Promise.all(rows.map((row) => quotaForAccount(config, provider, row)));
+  const results = await Promise.all(rows.map((row) => quotaForAccount(config, provider, row, db)));
   const main = { ...(results.find((result) => result.ok) || results[0]) };
-  if (rows.length > 1) {
+  if (rows.length > 1 || provider === "chatgpt") {
     main.accounts = results.map((result, i) => ({ label: rows[i].name, ok: result.ok, plan: result.plan, message: result.message, quotas: result.quotas }));
   }
   return main;
 }
 
-export async function quotaForAccount(config, provider, row) {
+export async function quotaForAccount(config, provider, row, db) {
   try {
     if (provider === "commandcode") return await commandCodeQuota(config, row);
     if (provider === "opencode-go") return await openCodeGoQuota(config, row);
     if (provider === "deepseek") return await deepseekQuota(config, row);
     if (provider === "openrouter") return await openRouterQuota(config, row);
+    if (provider === "chatgpt") return await chatgptQuota(config, row, db);
     return { provider, ok: false, message: "Unknown provider." };
   } catch (error) {
     return { provider, ok: false, message: error.message };
@@ -147,6 +150,38 @@ async function deepseekQuota(config, row) {
   return { provider: "deepseek", ok: json.is_available !== false, plan: json.is_available === false ? "DeepSeek (insufficient balance)" : "DeepSeek", quotas };
 }
 
+async function chatgptQuota(config, row, db) {
+  const token = await accessToken(db, row, config);
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    Accept: "application/json",
+    originator: "codex_cli_rs",
+    "User-Agent": `codex_cli_rs/${CHATGPT_CLI_VERSION}`,
+  };
+  if (row.data?.accountId) headers["ChatGPT-Account-ID"] = row.data.accountId;
+  const response = await fetch(config.chatgpt.usageUrl, { headers, signal: AbortSignal.timeout(20000) });
+  if (response.status === 401 || response.status === 403) {
+    return { provider: "chatgpt", ok: false, plan: row.data?.plan || "ChatGPT", message: "Authentication failed. Reconnect this ChatGPT account." };
+  }
+  if (!response.ok) {
+    return { provider: "chatgpt", ok: false, plan: row.data?.plan || "ChatGPT", message: response.status >= 500 ? `ChatGPT usage service error (${response.status}).` : `ChatGPT usage endpoint error (${response.status}); endpoint may have changed.` };
+  }
+  const json = await response.json();
+  const rateLimit = json?.rate_limit || json?.rate_limits || {};
+  const quotas = [];
+  for (const [key, name] of [["primary_window", "Session (5h)"], ["secondary_window", "Weekly"]]) {
+    const window = rateLimit[key];
+    const rawPercent = window?.used_percent ?? window?.percent_used;
+    if (!window || rawPercent == null) continue;
+    const used = Math.max(0, Math.min(100, num(rawPercent)));
+    let resetAt = resetTime(window.reset_at);
+    if (!resetAt && Number.isFinite(Number(window.reset_after_seconds))) resetAt = new Date(Date.now() + Number(window.reset_after_seconds) * 1000).toISOString();
+    quotas.push({ name, used, total: 100, remaining: 100 - used, percent: true, resetAt });
+  }
+  if (!quotas.length) return { provider: "chatgpt", ok: false, plan: json.plan_type || row.data?.plan || "ChatGPT", message: "ChatGPT usage response contains no quota data; endpoint may have changed." };
+  return { provider: "chatgpt", ok: true, plan: json.plan_type || row.data?.plan || "ChatGPT", quotas, status: cooldownLeft(row) > 0 ? `Cooldown · ${Math.ceil(cooldownLeft(row) / 60000)} min` : "Active" };
+}
+
 async function openRouterQuota(config, row) {
   const base = config.upstream.openrouter.replace(/\/+$/, "");
   const headers = { ...authHeaders(row), Accept: "application/json", "HTTP-Referer": "http://127.0.0.1:20129", "X-Title": "router-mini" };
@@ -170,6 +205,6 @@ async function openRouterQuota(config, row) {
 }
 
 export async function allQuotas(db, config) {
-  const providers = ["commandcode", "opencode-go", "deepseek", "openrouter"];
+  const providers = ["commandcode", "opencode-go", "deepseek", "openrouter", "chatgpt"];
   return Promise.all(providers.map((provider) => getQuota(db, config, provider)));
 }

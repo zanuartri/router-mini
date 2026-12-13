@@ -179,6 +179,14 @@ async function quotas(db, config, refresh) {
   }
   if (cached?.pending) return cached.pending;
   const pending = allQuotas(db, config).then((rows) => {
+    const chatgptAccounts = listProviders(db).filter((row) => row.provider === "chatgpt");
+    const chatgptQuota = rows.find((quota) => quota.provider === "chatgpt");
+    if (chatgptQuota) {
+      chatgptQuota.accounts = chatgptAccounts.map((row) => {
+        const result = chatgptQuota.accounts?.find((account) => account.label === row.name) || { ok: false, message: "No quota data.", quotas: [] };
+        return { ...result, label: row.name };
+      });
+    }
     const entry = { at: Date.now(), data: rows.map((quota) => ({ ...quota, name: providerName(quota.provider) })) };
     quotaCache.set(db, entry);
     return quotaSnapshot(settings, entry, false);
@@ -340,7 +348,7 @@ export async function handleDashboard({ db, config, events }, req, res, url, met
         const row = listProviders(db).find((item) => item.provider === provider && item.name === account);
         if (!row) return sendData(res, 404, { ok: false, message: "Account not found." });
         const started = Date.now();
-        const result = await quotaForAccount(config, provider, row);
+        const result = await quotaForAccount(config, provider, row, db);
         const message = result.ok ? "Key OK" : /authentication|subscription/i.test(result.message || "") ? "Key rejected" : result.message || "Check failed";
         return sendData(res, 200, { ok: Boolean(result.ok), ms: Date.now() - started, message: message.replace(row.data?.apiKey || "\0", "***") });
       }
@@ -455,7 +463,6 @@ function providersPage(db, config, res, url, host) {
       const wait = (row) => {
         const min = Math.ceil(limitLeft(row) / 60000);
         if (!row.active) return row.data?.needsReconnect ? "Reconnect" : "Disabled";
-        if (oauth && min) return `Limit · ${min} min`;
         return min ? `Cooldown · ${min} min` : "Active";
       };
       const accountRows = matching

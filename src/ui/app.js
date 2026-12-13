@@ -28,6 +28,13 @@ document.addEventListener("DOMContentLoaded", () => {
   const $ = (selector) => document.querySelector(selector);
   applyTheme(document.documentElement.dataset.theme);
 
+  document.addEventListener("input", (event) => {
+    const filter = event.target.closest(".model-filter");
+    if (!filter) return;
+    const query = filter.value.trim().toLowerCase();
+    for (const row of filter.closest(".provider-card").querySelectorAll(".mrow")) row.hidden = !row.dataset.modelSearch.includes(query);
+  });
+
   document.addEventListener("click", (event) => {
     const target = event.target.closest("button");
     if (!target) return;

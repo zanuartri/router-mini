@@ -458,19 +458,17 @@ function renderProviderDetails(id, rows, quotaOn, db) {
       ? `<div class="account-list">${accountRows || '<p class="accounts-empty">No accounts yet.</p>'}</div>${oauth ? `<form class="account-add" data-chatgpt-connect method="get" action="/dashboard/providers/chatgpt/connect"><label>Label<input name="label" required maxlength="40" placeholder="e.g. luna-main"></label><button class="primary">Connect ChatGPT</button></form>` : ""}`
       : "";
     const enabledSet = enabledModels(db);
-    const accountPick =
-      matching.length > 1
-        ? `<label>Test with <select data-test-account aria-label="Test with account"><option value="">Any account</option>${matching.map((row) => `<option value="${esc(row.name)}">${esc(row.name)}</option>`).join("")}</select></label>`
-        : "";
+    const accountPick = matching.length > 1 ? `<label title="Choose account for model tests">Test with <select data-test-account aria-label="Test with account"><option value="">Any account</option>${matching.map((row) => `<option value="${esc(row.name)}">${esc(row.name)}</option>`).join("")}</select></label>` : "";
     const modelRows = (MODEL_CATALOG[id] || [])
       .filter((entry) => (entry[4] || "llm") === "llm")
       .map(
         ([model, label]) =>
-          `<div class="mrow" title="${esc(model)}"><input type="checkbox" name="model" value="${esc(model)}" aria-label="Enable ${esc(label)}"${enabledSet.has(`${id}|${model}`) ? " checked" : ""}><span class="mname">${esc(label)}${modelCooldownLeft(id, model) ? ` <small class="cool">cooldown ${Math.ceil(modelCooldownLeft(id, model) / 60000)}m</small>` : ""}</span><span class="test-cell"><button type="button" class="mini" data-test="model" data-provider="${id}" data-model="${esc(model)}"${matching.length ? "" : " disabled"}>Test</button><span class="test-out" role="status"></span></span></div>`,
+          `<div class="mrow" data-model-search="${esc(`${model} ${label}`.toLowerCase())}" title="${esc(model)}"><input type="checkbox" name="model" value="${esc(model)}" aria-label="Enable ${esc(label)}"${enabledSet.has(`${id}|${model}`) ? " checked" : ""}><span class="mname">${esc(label)}${modelCooldownLeft(id, model) ? ` <small class="cool">cooldown ${Math.ceil(modelCooldownLeft(id, model) / 60000)}m</small>` : ""}</span><span class="test-cell"><button type="button" class="model-test" title="Test sends one short real request, a few tokens of credit." data-test="model" data-provider="${id}" data-model="${esc(model)}"${matching.length ? "" : " disabled"}>Test</button><span class="test-out" role="status"></span></span></div>`,
       )
       .join("");
+    const modelCount = modelRows.length;
     const modelsSection = keyed
-      ? `<form class="models-form" method="post" action="/dashboard/providers/models"><input type="hidden" name="provider" value="${id}"><div class="models-head"><b>Models</b><small>Tick to show in Combo</small>${accountPick}</div><div class="mgrid">${modelRows}</div><div class="models-foot"><button class="primary">Save enabled models</button><small class="note">Test sends one short real request, a few tokens of credit.</small></div></form><form class="model-add" method="post" action="/dashboard/providers/models"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><label>Add model by id<input name="model" required maxlength="100" placeholder="e.g. deepseek/deepseek-v4.1-flash"></label><label>Name (optional)<input name="label" maxlength="60"></label><button>Add model</button></form>`
+      ? `<form class="models-form" method="post" action="/dashboard/providers/models" title="Tick models to show in Combo."><input type="hidden" name="provider" value="${id}"><div class="models-head"><b>Models</b>${accountPick}<input class="model-filter" type="search" placeholder="Filter ${modelCount} models" aria-label="Filter ${modelCount} models"><button class="models-save">Save enabled models</button></div><div class="mgrid">${modelRows}</div></form><form class="model-add" method="post" action="/dashboard/providers/models"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><input name="model" required maxlength="100" placeholder="Add model by id (not in the catalog yet), e.g. vendor/model-name"><input name="label" maxlength="60" placeholder="Name (optional)" aria-label="Name (optional)"><button class="primary">Add model</button></form>`
       : "";
     const anyActive = matching.some((row) => row.active);
     const toggle = matching.length

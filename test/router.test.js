@@ -892,6 +892,10 @@ test("quota checks can be disabled, cached and given a fetch period", async () =
   assert.match(providersPage.text, /name="enabled" value="1">/);
   assert.match(providersPage.text, /data-quota="deepseek">off</);
   assert.match(providersPage.text, /class="account-row"/);
+  assert.match(providersPage.text, /class="models-head"/);
+  assert.match(providersPage.text, /placeholder="Filter \d+ models"/);
+  assert.match(providersPage.text, /class="model-test"/);
+  assert.match(providersPage.text, /Add model by id \(not in the catalog yet\)/);
   assert.match(providersPage.text, /class="accounts-empty"/);
   assert.doesNotMatch(providersPage.text, /<table class="accounts"|Accounts, tried in this order/);
 

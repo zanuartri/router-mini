@@ -13,9 +13,10 @@ import { openDb, setCombo, upsertProvider } from "../src/db.js";
 import { cooldownLeft, markCooldown, markModelCooldown, modelCooldownLeft, resetCooldowns, withAccounts } from "../src/credentials.js";
 import { UpstreamError } from "../src/errors.js";
 import { clientLabel } from "../src/events.js";
-import { getQuota } from "../src/usage.js";
+import { getQuota, quotaForAccount } from "../src/usage.js";
 import { MODEL_CATALOG, PROVIDERS, parseModelRef } from "../src/catalog.js";
 import { addCustomModel, enabledModels, loadCustomModels } from "../src/providerAdmin.js";
+import { saveTokens } from "../src/providers/chatgpt.js";
 
 const requests = [];
 
@@ -110,6 +111,11 @@ before(async () => {
     if (req.url === "/or/embeddings") {
       return json(res, 200, { object: "list", data: [{ object: "embedding", index: 0, embedding: [0.1, 0.2] }], usage: { prompt_tokens: 4 } });
     }
+    if (req.url === "/wham/usage") {
+      if (req.headers.authorization === "Bearer quota-401") return json(res, 401, {});
+      if (req.headers.authorization === "Bearer quota-500") return json(res, 500, {});
+      return json(res, 200, req.headers.authorization === "Bearer quota-one" ? { plan_type: "plus", rate_limit: { primary_window: { used_percent: 27, reset_after_seconds: 120 } } } : { plan_type: "plus", rate_limit: { primary_window: { used_percent: 27, reset_at: "2030-01-01T00:00:00Z" }, secondary_window: { used_percent: 83, reset_after_seconds: 3600 } } });
+    }
     return json(res, 404, { error: { message: "unknown fake route" } });
   });
   await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
@@ -121,6 +127,7 @@ before(async () => {
     ROUTER_MINI_OPENCODE_GO_ROOT: `${fake}/go`,
     ROUTER_MINI_DEEPSEEK_BASE_URL: `${fake}/ds`,
     ROUTER_MINI_OPENROUTER_BASE_URL: `${fake}/or`,
+    ROUTER_MINI_CHATGPT_USAGE_URL: `${fake}/wham/usage`,
   });
   router = await startRouter({ config, port: 0 });
   apiKey = createApiKey(router.db, "test");
@@ -836,7 +843,7 @@ test("quota is checked for every account; a failing account does not hide the ot
 test("quota checks can be disabled, cached and given a fetch period", async () => {
   const cookie = await dashboardCookie();
   const isQuotaRequest = (url) =>
-    /^\/(alpha\/(whoami|billing)|go\/v1\/usage|ds\/user\/balance|or\/credits)/.test(url);
+    /^\/(alpha\/(whoami|billing)|go\/v1\/usage|ds\/user\/balance|or\/credits|wham\/usage)/.test(url);
   const providerCalls = () => requests.filter((request) => isQuotaRequest(request.url)).length;
   const save = async (body) => {
     const saved = await call("/dashboard/quotas/settings", {
@@ -858,7 +865,7 @@ test("quota checks can be disabled, cached and given a fetch period", async () =
   assert.equal(first.json.enabled, true);
   assert.equal(first.json.intervalSeconds, 300);
   assert.equal(first.json.cached, false);
-  assert.equal(first.json.quotas.length, 4);
+  assert.equal(first.json.quotas.length, 5);
   const afterFirst = providerCalls();
   assert.ok(afterFirst > before);
 
@@ -964,6 +971,29 @@ test("a seat pinned to one account does not park the same model pinned to anothe
   assert.equal(modelCooldownLeft("commandcode", "m", "acc-b"), 0);
   assert.equal(modelCooldownLeft("commandcode", "m"), 0);
   resetCooldowns();
+});
+
+test("ChatGPT usage parses both windows, a single window, null percent, and HTTP failures with mock upstream", async () => {
+  const config = createConfig({ ROUTER_MINI_DATA_DIR: tempDir, ROUTER_MINI_CHATGPT_USAGE_URL: `http://127.0.0.1:${upstream.address().port}/wham/usage` });
+  const run = async (name, token) => {
+    const id = saveTokens(router.db, null, { access_token: token, refresh_token: "fake-refresh", expires_in: 3600 }, name);
+    const row = router.db.prepare("SELECT * FROM providers WHERE id = ?").get(id);
+    row.data = JSON.parse(row.data);
+    try { return await quotaForAccount(config, "chatgpt", row, router.db); }
+    finally { router.db.prepare("DELETE FROM providers WHERE id = ?").run(id); }
+  };
+  const both = await run("quota-both", "quota-ok");
+  assert.equal(both.ok, true);
+  assert.deepEqual(both.quotas.map(({ name, used, total }) => [name, used, total]), [["Session (5h)", 27, 100], ["Weekly", 83, 100]]);
+  assert.equal(both.plan, "plus");
+  assert.equal(both.quotas[1].remaining, 17);
+  const one = await run("quota-one", "quota-one");
+  assert.deepEqual(one.quotas.map((q) => q.name), ["Session (5h)"]);
+  assert.ok(one.quotas[0].resetAt);
+  const unauthorized = await run("quota-401", "quota-401");
+  assert.match(unauthorized.message, /Reconnect/);
+  const failed = await run("quota-500", "quota-500");
+  assert.match(failed.message, /500/);
 });
 
 test("a 403 parks only that model on the account, a 401 parks the whole account", async () => {

@@ -55,7 +55,8 @@ export function createConfig(env = process.env) {
       usageUrl: envOr(env, "ROUTER_MINI_CHATGPT_USAGE_URL", "https://chatgpt.com/backend-api/wham/usage"),
       modelsUrl: envOr(env, "ROUTER_MINI_CHATGPT_MODELS_URL", "https://chatgpt.com/backend-api/codex/models"),
       callbackPort: callbackPortFrom(env),
-      openBrowser: envOr(env, "ROUTER_MINI_CHATGPT_OPEN_BROWSER", "1") !== "0",
+      // Never open the owner's browser from automated runs (node --test sets NODE_TEST_CONTEXT); QA instances set ROUTER_MINI_CHATGPT_OPEN_BROWSER=0.
+      openBrowser: envOr(env, "ROUTER_MINI_CHATGPT_OPEN_BROWSER", "1") !== "0" && !env.NODE_TEST_CONTEXT,
     },
   };
 }

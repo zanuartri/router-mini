@@ -277,7 +277,7 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
 // Returns a short, key-free result; never throws.
 export async function testModel({ db, config, provider, model, account = null }) {
   const started = Date.now();
-  const body = { model, messages: [{ role: "user", content: "Reply with: ok" }], max_tokens: 8, stream: false };
+  const body = { model, messages: [{ role: "user", content: "Reply with: ok" }], max_tokens: 64, stream: false };
   try {
     const result =
       provider === "commandcode"

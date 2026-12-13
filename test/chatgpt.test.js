@@ -310,7 +310,7 @@ test("Connect uses PKCE and state, stores no plaintext token, and renders the co
   assert.match(page.text, /class="chatgpt-risk">Uses a private ChatGPT endpoint\. It may change or be blocked\./);
   assert.match(page.text, /name="label" required maxlength="40" placeholder="e.g. luna-main"><button class="primary">Connect ChatGPT/);
   assert.doesNotMatch(page.text, /class="quota-cell">OAuth/);
-  assert.doesNotMatch(page.text, /one@example\.test/);
+  assert.match(page.text, /one@example\.test/);
   assert.doesNotMatch(page.text, /authorized-access/);
   closeChatgptLogins();
   clearChatgptAccounts();

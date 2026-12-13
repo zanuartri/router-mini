@@ -14,7 +14,7 @@ import { resetCooldowns } from "../src/credentials.js";
 import { clientLabel } from "../src/events.js";
 import { getQuota } from "../src/usage.js";
 import { MODEL_CATALOG, PROVIDERS, parseModelRef } from "../src/catalog.js";
-import { enabledModels } from "../src/providerAdmin.js";
+import { addCustomModel, enabledModels, loadCustomModels } from "../src/providerAdmin.js";
 
 const requests = [];
 
@@ -843,4 +843,18 @@ test("quota checks can be disabled, cached and given a fetch period", async () =
   const clamped = await call("/dashboard/quotas", { key: null, headers: { Cookie: cookie } });
   assert.equal(clamped.json.intervalSeconds, 15);
   await save("enabled=1&interval=60&back=/dashboard/providers");
+});
+
+test("custom model ids are added, enabled and survive a reload", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rm-custom-"));
+  const db = openDb(path.join(dir, "x.sqlite"));
+  addCustomModel(db, "commandcode", "tencent/Hy4-Flash", "Hy4 Flash");
+  assert.ok(MODEL_CATALOG.commandcode.some((entry) => entry[0] === "tencent/Hy4-Flash"));
+  assert.ok(enabledModels(db).has("commandcode|tencent/Hy4-Flash"));
+  assert.throws(() => addCustomModel(db, "commandcode", "tencent/Hy4-Flash"), /already listed/);
+  assert.throws(() => addCustomModel(db, "commandcode", "bad id!"), /invalid/);
+  MODEL_CATALOG.commandcode = MODEL_CATALOG.commandcode.filter((entry) => entry[0] !== "tencent/Hy4-Flash");
+  loadCustomModels(db);
+  assert.ok(MODEL_CATALOG.commandcode.some((entry) => entry[0] === "tencent/Hy4-Flash"));
+  MODEL_CATALOG.commandcode = MODEL_CATALOG.commandcode.filter((entry) => entry[0] !== "tencent/Hy4-Flash");
 });

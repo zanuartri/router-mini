@@ -3,7 +3,7 @@ import { createApiKey, getDashboardSession, isValidPassword, listApiKeys, revoke
 import { deleteCombo, getMeta, listCombos, listProviders, recentUsage, setCombo, setMeta, setProviderActive, usageSince } from "./db.js";
 import { MODEL_CATALOG, PROVIDERS, parseModelRef } from "./catalog.js";
 import { allQuotas } from "./usage.js";
-import { API_KEY_PROVIDERS, assertApiKeyProvider, enabledModels, removeProviderApiKey, setProviderApiKey, setProviderEnabledModels } from "./providerAdmin.js";
+import { API_KEY_PROVIDERS, addCustomModel, assertApiKeyProvider, enabledModels, removeProviderApiKey, setProviderApiKey, setProviderEnabledModels } from "./providerAdmin.js";
 import { quotaForAccount } from "./usage.js";
 import { errorPayload } from "./errors.js";
 import { cooldownLeft } from "./credentials.js";
@@ -285,6 +285,10 @@ export async function handleDashboard({ db, config, events }, req, res, url, met
     const provider = params.get("provider") || "";
     try {
       assertApiKeyProvider(provider);
+      if (params.get("action") === "add") {
+        addCustomModel(db, provider, params.get("model"), params.get("label"));
+        return redirect(res, `/dashboard/providers?notice=${encodeURIComponent(`Added ${params.get("model")} to ${provider}.`)}`);
+      }
       const known = new Set((MODEL_CATALOG[provider] || []).map((entry) => entry[0]));
       setProviderEnabledModels(db, provider, params.getAll("model").filter((model) => known.has(model)));
       return redirect(res, `/dashboard/providers?notice=${encodeURIComponent(`Saved enabled ${provider} models.`)}`);
@@ -428,7 +432,7 @@ function providersPage(db, config, res, url, host) {
         )
         .join("");
       const modelsSection = keyed
-        ? `<form class="models-form" method="post" action="/dashboard/providers/models"><input type="hidden" name="provider" value="${id}"><div class="models-head"><b>Models</b><small>Tick to show in Combo</small>${accountPick}</div><div class="mgrid">${modelRows}</div><div class="models-foot"><button class="primary">Save enabled models</button><small class="note">Test sends one short real request, a few tokens of credit.</small></div></form>`
+        ? `<form class="models-form" method="post" action="/dashboard/providers/models"><input type="hidden" name="provider" value="${id}"><div class="models-head"><b>Models</b><small>Tick to show in Combo</small>${accountPick}</div><div class="mgrid">${modelRows}</div><div class="models-foot"><button class="primary">Save enabled models</button><small class="note">Test sends one short real request, a few tokens of credit.</small></div></form><form class="model-add" method="post" action="/dashboard/providers/models"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><label>Add model by id<input name="model" required maxlength="100" placeholder="e.g. deepseek/deepseek-v4.1-flash"></label><label>Name (optional)<input name="label" maxlength="60"></label><button>Add model</button></form>`
         : "";
       const anyActive = matching.some((row) => row.active);
       const toggle = matching.length

@@ -1,5 +1,6 @@
 import http from "node:http";
 import { openDb } from "./db.js";
+import { loadCustomModels } from "./providerAdmin.js";
 import { createConfig, HOST } from "./config.js";
 import { extractApiKey, isValidApiKey } from "./auth.js";
 import { isLoopbackHost, securityHeaders, sameOrigin } from "./net.js";
@@ -88,6 +89,7 @@ export function createRouter(ctx) {
 
 export function startRouter({ config = createConfig(), port = config.port, host = config.host } = {}) {
   const db = openDb(config.dbPath);
+  loadCustomModels(db);
   const ctx = { db, config, events: createEvents() };
   const router = createRouter(ctx);
   const server = http.createServer((req, res) => {

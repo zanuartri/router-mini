@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { getProvider, updateProviderData, upsertProvider, deleteProvider, getMeta, setMeta, listCombos } from "./db.js";
-import { parseModelRef } from "./catalog.js";
+import { MODEL_CATALOG, parseModelRef } from "./catalog.js";
 
 export const API_KEY_PROVIDERS = ["deepseek", "openrouter", "commandcode", "opencode-go"];
 
@@ -76,4 +76,36 @@ export function enabledModels(db) {
 export function setProviderEnabledModels(db, provider, models) {
   const keep = [...enabledModels(db)].filter((key) => !key.startsWith(`${provider}|`));
   setMeta(db, ENABLED_KEY, JSON.stringify([...keep, ...models.map((model) => `${provider}|${model}`)]));
+}
+
+// Models the owner added by id (the built-in catalog is static and can lag the provider). Stored in meta as
+// {provider: [[id, label], ...]} and merged into MODEL_CATALOG at startup and on add.
+const CUSTOM_KEY = "custom_models";
+
+function customModels(db) {
+  try {
+    return JSON.parse(getMeta(db, CUSTOM_KEY) || "{}");
+  } catch {
+    return {};
+  }
+}
+
+export function loadCustomModels(db) {
+  for (const [provider, list] of Object.entries(customModels(db))) {
+    const catalog = MODEL_CATALOG[provider];
+    if (!catalog) continue;
+    for (const [id, label] of list) if (!catalog.some((entry) => entry[0] === id)) catalog.push([id, label || id, 200000, 64000]);
+  }
+}
+
+export function addCustomModel(db, provider, id, label) {
+  assertApiKeyProvider(provider);
+  const model = String(id || "").trim();
+  if (!/^[\w./:@-]{1,100}$/.test(model)) throw new Error("Model id looks invalid.");
+  if ((MODEL_CATALOG[provider] || []).some((entry) => entry[0] === model)) throw new Error("That model is already listed.");
+  const all = customModels(db);
+  (all[provider] ||= []).push([model, String(label || "").trim().slice(0, 60) || model]);
+  setMeta(db, CUSTOM_KEY, JSON.stringify(all));
+  loadCustomModels(db);
+  setProviderEnabledModels(db, provider, [...[...enabledModels(db)].filter((key) => key.startsWith(provider + "|")).map((key) => key.slice(provider.length + 1)), model]);
 }

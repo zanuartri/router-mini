@@ -887,9 +887,10 @@ test("quota checks can be disabled, cached and given a fetch period", async () =
   assert.deepEqual(off.json.quotas, []);
   assert.equal(providerCalls(), beforeOff);
   const providersPage = await call("/dashboard/providers", { key: null, headers: { Cookie: cookie } });
-  assert.match(providersPage.text, /Balance checks are off/);
+  assert.doesNotMatch(providersPage.text, /Balance checks are off/);
+  assert.doesNotMatch(providersPage.text, /Provider limits &amp; balances/);
   assert.doesNotMatch(providersPage.text, /id="check-quota"/);
-  assert.match(providersPage.text, /name="enabled" value="1">/);
+  assert.doesNotMatch(providersPage.text, /name="enabled" value="1">/);
   assert.match(providersPage.text, /data-quota="deepseek">off</);
   assert.match(providersPage.text, /class="account-row"/);
   assert.match(providersPage.text, /class="models-head"/);

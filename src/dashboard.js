@@ -510,7 +510,7 @@ export function providersPage(db, config, res, url, host) {
   const body = `${pageTop("Providers", "Connect accounts and choose which models are available in Combo.")}
 
   ${chatgpt ? `<section class="providers-oauth"><h2 class="chatgpt-section-label">ChatGPT</h2><div class="provider-cards">${chatgpt}</div></section>` : ""}
-  <h2 class="subhead providers-heading">Provider limits &amp; balances</h2>${quotaSettingsForm(db)}${quotaGrid(db)}<h2 class="subhead providers-heading">API-key providers</h2><div class="provider-cards">${apiProviders}</div>
+  <h2 class="subhead providers-heading">API-key providers</h2><div class="provider-cards">${apiProviders}</div>
   <p class="foot">Secrets stay in ${esc(config.dataDir)}. Import connections once with <code>npm run import</code>.</p>`;
   const flash = notice ? { ok: true, message: notice } : error ? { ok: false, message: error } : null;
   return sendHtml(res, 200, page("Providers", body, { current: "/dashboard/providers", host, flash }));

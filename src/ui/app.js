@@ -310,58 +310,25 @@ async function loadQuotas(refresh) {
   }
   if (refresh) result.textContent = "Balances updated.";
 
-  // Every card has the same rows (name, kind · status, value, meter slot, note) so the grid lines up.
-  // The balance is the headline; the meter tracks the fullest window limit, which is what blocks requests.
-  const fullest = (list) => list.reduce((a, b) => (!a || b.used / b.total > a.used / a.total ? b : a), null);
-  const amount = (v) => Number(v).toLocaleString("en-US", { maximumFractionDigits: 2 });
-  const kindOf = (q) => (q.isBalance ? (q.currency ? `Balance (${q.currency})` : "Credits") : `${q.name} limit`);
-  const resetText = (iso) => {
-    const at = new Date(iso);
-    if (!iso || Number.isNaN(at.getTime())) return "";
-    const day = at.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
-    const time = at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" });
-    return `Resets ${day} · ${time} UTC`;
-  };
+  // Render each available account's own quota rows; never invent missing balances.
   const accountRows = (accounts) => accounts.map((account) => {
     const row = el("div", { className: "quota-account" });
     const label = account.label ? `@${account.label}` : "Account";
     row.append(el("b", { textContent: label }));
     if (!account.ok) { row.append(el("small", { textContent: account.message || "Unavailable" })); return row; }
-    for (const quota of account.quotas || []) {
-      const line = el("div", { className: "quota-account-window" });
-      line.append(el("small", { textContent: quotaText(quota) }));
-      if (!quota.isBalance && quota.total > 0) line.prepend(el("meter", { max: quota.total, value: quota.used, "aria-label": `${label} ${quota.name}: ${quotaText(quota)}` }));
-      row.append(line);
-    }
-    if (!account.quotas?.length) row.append(el("small", { textContent: "No quota data." }));
+    const quotas = account.quotas || [];
+    const quota = quotas.find((item) => item.isBalance) || quotas.reduce((best, item) => !best || item.used / (item.total || 1) > best.used / (best.total || 1) ? item : best, null);
+    if (!quota) { row.append(el("small", { textContent: "No quota data." })); return row; }
+    const line = el("div", { className: "quota-account-window" }, el("small", { textContent: quotaText(quota) }));
+    if (!quota.isBalance && quota.total > 0) line.prepend(el("meter", { max: quota.total, value: quota.used, "aria-label": `${label} ${quota.name}: ${quotaText(quota)}` }));
+    row.append(line);
     return row;
   });
   const withAccounts = (node, quota) => { node.append(...accountRows(quota.accounts || [])); return node; };
   const card = (quota) => {
-    const list = quota.ok ? quota.quotas || [] : [];
-    const balance = list[0]?.isBalance ? list[0] : null;
-    const windows = list.filter((item) => !item.isBalance);
-    const window = fullest(windows);
-    const value = balance || window;
-    const status = quota.ok ? "Connected" : /credential|authentication|api key/i.test(quota.message || "") ? "Key required" : "Unavailable";
-    const accountCount = quota.accounts?.length ?? (quota.ok ? 1 : 0);
+    const accountCount = quota.accounts?.length || 0;
     const node = el("article", { className: "quota-card" }, el("header", { className: "quota-head" }, el("h3", { textContent: quota.name }), el("small", { textContent: accountCount ? `${accountCount} ${accountCount === 1 ? "account" : "accounts"}` : "No accounts" })));
-    node.append(el("small", { textContent: !accountCount ? "Add an API key in Providers to see limits." : `${value ? kindOf(value) : "Quota"} · ${status}` }));
-    if (!value) {
-      if (!accountCount) return withAccounts(node, quota);
-      else node.append(el("small", { textContent: "No quota data." }), el("span", { className: "meter-slot" }));
-      return withAccounts(node, quota);
-    }
-    node.append(el("strong", { textContent: quotaText(value) }));
-    if (window && window.total > 0) {
-      const meter = el("meter", { max: window.total, value: window.used });
-      meter.setAttribute("aria-label", `${quota.name} ${window.name}: ${quotaText(window)}`);
-      node.append(meter);
-    } else node.append(el("span", { className: "meter-slot" }));
-    const note = balance
-      ? windows.map((item) => `${item.name} ${amount(item.used)}/${amount(item.total)}`).join(" · ") || resetText(balance.resetAt)
-      : resetText(value.resetAt);
-    if (note) node.append(el("small", { textContent: note }));
+    if (!accountCount) node.append(el("small", { textContent: "Add an API key in Providers to see limits." }));
     return withAccounts(node, quota);
   };
   for (const grid of grids) {

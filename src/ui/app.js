@@ -322,26 +322,20 @@ async function loadQuotas(refresh) {
     const time = at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" });
     return `Resets ${day} · ${time} UTC`;
   };
-  // One short line per account: balance (or fullest window) plus window usage, or the failure message.
-  const accountLine = (account) => {
-    if (!account.ok) return `${account.label} · ${account.message || "Unavailable"}`;
-    const list = account.quotas || [];
-    const first = list[0];
-    if (!first) return `${account.label} · No quota data.`;
-    const windows = list.filter((item) => !item.isBalance);
-    if (account.provider === "chatgpt" || (account.label && list.some((item) => /5.?hour|weekly/i.test(item.name)))) {
-      const parts = windows.map((item) => `${item.name} ${item.percent ? `${amount(item.used)}%` : `${Math.round((item.used / item.total) * 100)}%`}`);
-      const reset = windows.find((item) => item.resetAt)?.resetAt;
-      if (reset) parts.push(`Reset ${new Date(reset).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}`);
-      return `${account.label} · ${parts.length ? parts.join(" · ") : "No quota data."}`;
+  const accountRows = (accounts) => accounts.map((account) => {
+    const row = el("div", { className: "quota-account" });
+    row.append(el("b", { textContent: account.label || "Account" }));
+    if (!account.ok) { row.append(el("small", { textContent: account.message || "Unavailable" })); return row; }
+    for (const quota of account.quotas || []) {
+      const line = el("div", { className: "quota-account-window" });
+      line.append(el("small", { textContent: `${quota.name}: ${quotaText(quota)}` }));
+      if (!quota.isBalance && quota.total > 0) line.append(el("meter", { max: quota.total, value: quota.used, "aria-label": `${account.label} ${quota.name}: ${quotaText(quota)}` }));
+      row.append(line);
     }
-    const parts = [quotaText(first), ...windows.map((item) => `${item.name} ${amount(item.used)}/${amount(item.total)}`)];
-    return `${account.label} · ${parts.join(", ")}`;
-  };
-  const withAccounts = (node, quota) => {
-    for (const account of quota.accounts || []) node.append(el("small", { className: "quota-account", textContent: accountLine(account) }));
-    return node;
-  };
+    if (!account.quotas?.length) row.append(el("small", { textContent: "No quota data." }));
+    return row;
+  });
+  const withAccounts = (node, quota) => { node.append(...accountRows(quota.accounts || [])); return node; };
   const card = (quota) => {
     const list = quota.ok ? quota.quotas || [] : [];
     const balance = list[0]?.isBalance ? list[0] : null;
@@ -438,9 +432,14 @@ function playground() {
     usage
       ? `${Number(usage.prompt_tokens || 0).toLocaleString("en-US")} in / ${Number(usage.completion_tokens || 0).toLocaleString("en-US")} out`
       : "—";
-  form.querySelectorAll('input[name="effort-choice"]').forEach((choice) => {
-    choice.addEventListener("change", () => { form.elements.effort.value = choice.value; choice.setAttribute("aria-pressed", "true"); for (const sibling of form.querySelectorAll('input[name="effort-choice"]')) if (sibling !== choice) sibling.setAttribute("aria-pressed", "false"); });
-  });
+  const effortChoices = [...form.querySelectorAll('input[name="effort-choice"]')];
+  const selectEffort = (choice) => {
+    form.elements.effort.value = choice.value;
+    for (const item of effortChoices) item.setAttribute("aria-pressed", String(item === choice));
+  };
+  effortChoices.forEach((choice) => choice.addEventListener("change", () => selectEffort(choice)));
+  const selectedEffort = effortChoices.find((choice) => choice.checked);
+  if (selectedEffort) selectEffort(selectedEffort);
 
   let controller = null;
   form.addEventListener("submit", async (event) => {

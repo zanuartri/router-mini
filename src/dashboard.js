@@ -754,12 +754,12 @@ function keysPage(db, res, method, rawBody, host) {
       const action = row.active
         ? `<p>Revoke this key to disconnect the client.</p><form method="post" action="/dashboard/keys" data-confirm="Revoke key"><input type="hidden" name="action" value="revoke"><input type="hidden" name="id" value="${esc(row.id)}"><button class="danger">Revoke key</button></form>`
         : "<p>This key has been revoked.</p>";
-      return `<details><summary class="row"><span><b>${esc(row.name)}</b><small>${esc(row.prefix)}</small></span><span class="${row.active ? "ok" : ""}">${row.active ? "Active" : "Revoked"}</span><span>${esc(day(row.created_at))}</span><span class="chev" aria-hidden="true">›</span></summary><div class="expand">${action}</div></details>`;
+      return `<details><summary class="row key-row"><span><b>${esc(row.name)}</b><small>${esc(row.prefix)}</small></span><span class="${row.active ? "ok" : ""}">${row.active ? "Active" : "Revoked"}</span><span>${esc(day(row.created_at))}</span><span class="chev" aria-hidden="true">›</span></summary><div class="expand">${action}</div></details>`;
     })
     .join("");
-  const body = `${top("API key", "Credentials for clients using the local router.", `<button type="button" class="primary" data-open="new-key">Create key</button>`)}
-  ${newKey ? `<div class="new-key"><p class="ok">New key (shown once):</p><code>${esc(newKey)}</code></div>` : ""}
-  <div class="panel"><div class="row labels"><span>Name / prefix</span><span>Status</span><span>Created</span></div>${rows || `<p class="empty">No keys.</p>`}</div>
+  const body = `<div class="top page-top"><div><h1>API key</h1><p>Credentials for clients using the local router.</p></div><button type="button" class="primary" data-open="new-key">Create key</button></div>
+  ${newKey ? `<div class="new-key"><p class="ok">New key (shown once):</p><div class="key-value"><code>${esc(newKey)}</code></div><small>Copy it now. It cannot be shown again.</small></div>` : ""}
+  <section class="panel key-panel"><div class="section-head"><h2>Client keys</h2></div>${rows || `<p class="empty">No keys.</p>`}</section>
   <dialog id="new-key" aria-labelledby="new-key-title"><form method="post" action="/dashboard/keys"><h2 id="new-key-title">Create key</h2><label>Client name <input name="name" required placeholder="Key name"></label><div class="actions"><button formmethod="dialog" formnovalidate>Cancel</button><button class="primary">Create</button></div></form></dialog>`;
   return sendHtml(res, 200, page("API key", body, { current: "/dashboard/keys", host, flash }));
 }

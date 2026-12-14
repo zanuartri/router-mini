@@ -171,7 +171,7 @@ body{--sidebar:200px}body.sidebar-compact{--sidebar:62px}
 .sidebar-top #sidebar-toggle{position:static;transform:none;width:36px;height:38px;min-height:30px;padding:0;border:0;border-radius:8px;display:grid;place-items:center;background:transparent}
 nav a,.theme-control button,.theme-control a{min-height:44px;padding:0 8px;gap:7px}
 .nav-icon{width:18px;height:18px;flex:none;text-align:center}
-.theme-control{display:flex;justify-content:space-between;align-items:center;gap:2px;border-top:1px solid var(--line);padding-top:8px;margin-top:auto}#chrome .theme-control{flex-direction:column;align-items:stretch;gap:4px}#chrome .theme-control form{width:100%}#chrome .theme-control .exit{width:100%}
+.theme-control{display:flex;justify-content:space-between;align-items:center;gap:2px;border-top:1px solid var(--line);padding-top:8px;margin-top:auto}#chrome .theme-control{flex-direction:row;align-items:center;gap:2px}#chrome .theme-control form{width:auto}#chrome .theme-control .exit{width:auto}
 .theme-control form{margin:0;display:flex}
 .theme-control button{width:auto;justify-content:flex-start;padding:0 8px;gap:7px;background:transparent;text-align:left}
 .theme-control form button{min-height:44px}

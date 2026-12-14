@@ -765,15 +765,14 @@ function traffic() {
     const total = buckets.reduce((n, b) => n + b.ok + b.failed, 0);
     const failed = buckets.reduce((n, b) => n + b.failed, 0);
     summary.textContent = total ? `${total} attempts · ${failed} failed · UTC` : "No attempts in this period";
-    const peak = Math.max(...buckets.map((b) => b.ok + b.failed));
-    const max = Math.max(3, Math.ceil(peak / 3) * 3);
-    const axis = el("div", { className: "traffic-axis mono" }, ...[max, (max * 2) / 3, max / 3, 0].map((v) => el("span", { textContent: String(v) })));
+    const { axis: ticks, heights } = providerAttemptScale(buckets);
+    const axis = el("div", { className: "traffic-axis mono" }, ...ticks.map((v) => el("span", { textContent: String(v) })));
     axis.setAttribute("aria-hidden", "true");
     // 24 columns are too narrow for a label each; keep at most eight so 390px stays legible.
     const labelEvery = Math.ceil(buckets.length / 8);
     const columns = el("div", { className: "traffic-columns" }, ...buckets.map((b, i) => {
       const stack = el("div", { className: "traffic-stack" });
-      stack.append(el("i", { style: `height:${(b.ok / max) * 100}%` }), el("i", { className: "failed", style: `height:${(b.failed / max) * 100}%` }));
+      stack.append(el("i", { style: `height:${heights[i].ok}%` }), el("i", { className: "failed", style: `height:${heights[i].failed}%` }));
       const label = i % labelEvery === 0 ? b.hour : "";
       return el("div", { className: "traffic-bucket", title: `${b.hour} UTC · ${b.ok} succeeded · ${b.failed} failed` }, stack, el("time", { textContent: label }));
     }));

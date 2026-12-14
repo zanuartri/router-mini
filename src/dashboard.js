@@ -95,6 +95,14 @@ const pageTop = (title, subtitle) => `<div class="top page-top"><h1>${title}</h1
 
 const QUOTA_MIN_SECONDS = 15;
 const QUOTA_MAX_SECONDS = 86_400;
+
+export function providerAttemptScale(buckets) {
+  const max = Math.max(0, ...buckets.map((bucket) => bucket.ok + bucket.failed));
+  const axisMax = Math.max(18, Math.ceil(max / 3) * 3);
+  const step = axisMax / 3;
+  return { axis: [axisMax, step * 2, step, 0], axisMax,
+    heights: buckets.map(({ ok, failed }) => ({ ok: (ok / axisMax) * 100, failed: (failed / axisMax) * 100 })) };
+}
 const QUOTA_FALLBACK_SECONDS = 60;
 
 const SKELETON_CARDS = Array.from(

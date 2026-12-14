@@ -120,7 +120,7 @@ main{padding:22px 32px 39px}
 .map-head,.map-foot,.section-head{min-height:49px;display:flex;align-items:center;justify-content:space-between;gap:8px}.mapbox,.activity{height:396.3px;min-height:0}.map-head h2,.activity .section-head h2{font-size:17px;letter-spacing:0}.map-head{height:51.64px;min-height:51.64px;padding:0 14px}.map-foot{height:72px;min-height:72px;padding:0 14px}.map-foot p{font-size:13px}.graph{height:272.66px;box-sizing:border-box}.graph .lane{align-self:start;margin-top:64.64px}.graph .client-lane{margin-top:64.64px}.graph .router-lane{margin-top:64.64px}.graph .provider-lane{margin-top:64.64px}
 .map-head,.map-foot,.activity .section-head,.traffic{padding-inline:14px}
 .map-foot p{margin:0}.map-foot output{font-weight:650;font-size:13px}.map-foot p:empty{display:none}
-.graph{height:272px;display:grid;grid-template-columns:1fr .92fr 1.2fr;column-gap:clamp(7px,2.2vw,40px);padding:12px 12px 10px;background-size:12px 12px}
+.graph{height:272px;display:grid;grid-template-columns:1fr .92fr 1.2fr;column-gap:clamp(7px,2.2vw,40px);padding:12px 12px 10px;background-size:12px 12px}.graph{height:306px}.graph .lane{margin-top:52px}.graph .client-lane,.graph .router-lane,.graph .provider-lane{margin-top:52px}
 .lane{display:flex;flex-direction:column;min-width:0;justify-content:center;gap:6px}
 .lane>small{align-self:center;z-index:1;background:var(--bg);padding:0 5px;font-size:11px}
 .lane>div:not(.journey-node){display:grid;gap:6px}

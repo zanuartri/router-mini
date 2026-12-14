@@ -559,7 +559,7 @@ function playgroundModelOptions(db) {
 }
 
 function playgroundPage(db, res, host) {
-  const effortControls = PLAYGROUND_EFFORT.map(([value, label]) => `<label class="effort-option"><input type="radio" name="effort-choice" value="${value}"${value === "default" ? " checked" : ""}><span>${label}</span></label>`).join("");
+  const effortControls = PLAYGROUND_EFFORT.map(([value, label]) => `<label class="effort-option"><input type="radio" name="effort-choice" aria-pressed="${value === "default"}" value="${value}"${value === "default" ? " checked" : ""}><span>${label}</span></label>`).join("");
   const body = `<div class="top page-top playground-page-top"><h1>Playground</h1><p>Send one prompt through the router and watch the streamed answer.</p></div>
   <div class="playground-layout"><section class="panel playground"><h2>Prompt</h2><form id="playground-form">
   <div class="playground-controls"><label for="playground-model">Model or combo<select id="playground-model" name="model">${playgroundModelOptions(db)}</select></label><fieldset class="effort-field"><legend>Effort</legend><div class="effort-segments">${effortControls}</div><select id="playground-effort" name="effort" hidden>${PLAYGROUND_EFFORT.map(([value, label]) => `<option value="${value}"${value === "default" ? " selected" : ""}>${label}</option>`).join("")}</select></fieldset></div>

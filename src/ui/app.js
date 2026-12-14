@@ -437,7 +437,7 @@ function playground() {
       ? `${Number(usage.prompt_tokens || 0).toLocaleString("en-US")} in / ${Number(usage.completion_tokens || 0).toLocaleString("en-US")} out`
       : "—";
   form.querySelectorAll('input[name="effort-choice"]').forEach((choice) => {
-    choice.addEventListener("change", () => { form.elements.effort.value = choice.value; });
+    choice.addEventListener("change", () => { form.elements.effort.value = choice.value; choice.setAttribute("aria-pressed", "true"); for (const sibling of form.querySelectorAll('input[name="effort-choice"]')) if (sibling !== choice) sibling.setAttribute("aria-pressed", "false"); });
   });
 
   let controller = null;

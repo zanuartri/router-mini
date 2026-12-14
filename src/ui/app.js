@@ -324,12 +324,13 @@ async function loadQuotas(refresh) {
   };
   const accountRows = (accounts) => accounts.map((account) => {
     const row = el("div", { className: "quota-account" });
-    row.append(el("b", { textContent: account.label || "Account" }));
+    const label = account.label ? `@${account.label}` : "Account";
+    row.append(el("b", { textContent: label }));
     if (!account.ok) { row.append(el("small", { textContent: account.message || "Unavailable" })); return row; }
     for (const quota of account.quotas || []) {
       const line = el("div", { className: "quota-account-window" });
-      line.append(el("small", { textContent: `${quota.name}: ${quotaText(quota)}` }));
-      if (!quota.isBalance && quota.total > 0) line.append(el("meter", { max: quota.total, value: quota.used, "aria-label": `${account.label} ${quota.name}: ${quotaText(quota)}` }));
+      line.append(el("small", { textContent: quotaText(quota) }));
+      if (!quota.isBalance && quota.total > 0) line.append(el("meter", { max: quota.total, value: quota.used, "aria-label": `${label} ${quota.name}: ${quotaText(quota)}` }));
       row.append(line);
     }
     if (!account.quotas?.length) row.append(el("small", { textContent: "No quota data." }));

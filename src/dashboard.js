@@ -551,7 +551,7 @@ function playgroundModelOptions(db) {
   const groups = preferred
     ? []
     : [`<option value="" disabled selected>No model configured — add a key and enable a model in Providers</option>`];
-  if (combos.length) groups.push(`<optgroup label="Combos">${combos.map((name) => option(name, name)).join("")}</optgroup>`);
+  if (combos.length) groups.push(`<optgroup label="Combos">${combos.map((name) => option(name, `Combo · ${name}`)).join("")}</optgroup>`);
   for (const [group, list] of Map.groupBy(models, (model) => model.group)) {
     groups.push(`<optgroup label="${esc(group)}">${list.map((model) => option(model.value, model.label)).join("")}</optgroup>`);
   }

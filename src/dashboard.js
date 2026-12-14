@@ -656,8 +656,8 @@ function usagePage(db, res, host) {
   const recent = recentUsage(db, 50)
     .map((row) => {
       const ok = row.status === "ok";
-      const tokens = row.prompt_tokens || row.completion_tokens ? `${row.prompt_tokens} / ${row.completion_tokens}` : "—";
-      return `<details class="usage-request"><summary class="row"><span><b>${esc(providerName(row.provider))} · ${esc(row.model)}</b><small>${esc(clock(row.ts))}</small></span><span class="usage-result ${ok ? "ok" : "failed"}">${esc(row.http_status)} ${ok ? "OK" : "Error"}</span><span>${tokens}</span><span class="chev" aria-hidden="true">›</span></summary><div class="expand"><p>${esc(row.endpoint)} · ${esc(row.ms)} ms · ${esc(day(row.ts))}</p>${row.error ? `<p>${esc(row.error)}</p>` : ""}</div></details>`;
+      const tokens = `${Number(row.prompt_tokens || 0).toLocaleString("en-US")} in · ${Number(row.completion_tokens || 0).toLocaleString("en-US")} out`;
+      return `<details class="usage-request"><summary class="row"><span><b>${esc(providerName(row.provider))} · ${esc(row.model)}</b><small>${esc(clock(row.ts))}</small></span><span class="usage-result ${ok ? "ok" : "failed"}">${esc(row.http_status)} ${ok ? "OK" : "Error"}</span><span class="usage-tokens">${tokens}</span><span class="chev" aria-hidden="true">▸</span></summary><div class="expand"><p>${esc(row.endpoint)} · ${esc(row.ms)} ms · ${esc(day(row.ts))}</p>${row.error ? `<p>${esc(row.error)}</p>` : ""}</div></details>`;
     })
     .join("");
   const errorRates = buckets.map((b) => percent(b.failed, b.requests));

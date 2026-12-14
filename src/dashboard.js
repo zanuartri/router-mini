@@ -652,19 +652,19 @@ function usagePage(db, res, host) {
     .sort((a, b) => b.requests - a.requests)
     .map(
       (g) =>
-        `<div class="row" role="row"><span role="cell"><b>${esc(providerName(g.provider))}</b><small>${esc(g.model)}</small></span><span role="cell">${g.requests}</span><span role="cell">${compact(g.tokens)}</span><span role="cell">${g.failed}</span></div>`,
+        `<div class="row usage-group-row" role="row"><span role="cell"><b>${esc(providerName(g.provider))} · ${esc(g.model)}</b></span><span role="cell">${g.requests}</span><span role="cell">${compact(g.tokens)}</span><span role="cell">${g.failed}</span></div>`,
     )
     .join("");
   const recent = recentUsage(db, 50)
     .map((row) => {
       const ok = row.status === "ok";
       const tokens = row.prompt_tokens || row.completion_tokens ? `${row.prompt_tokens} / ${row.completion_tokens}` : "—";
-      return `<details><summary class="row"><span><b>${esc(providerName(row.provider))}</b><small>${esc(clock(row.ts))} · ${esc(row.model)}</small></span><span class="${ok ? "" : "error"}">${esc(row.http_status)} · ${ok ? "OK" : "Error"}</span><span>${tokens}</span><span class="chev" aria-hidden="true">›</span></summary><div class="expand"><p>${esc(row.endpoint)} · ${esc(row.ms)} ms · ${esc(day(row.ts))}</p>${row.error ? `<p>${esc(row.error)}</p>` : ""}</div></details>`;
+      return `<details class="usage-request"><summary class="row"><span><b>${esc(providerName(row.provider))} · ${esc(row.model)}</b><small>${esc(clock(row.ts))}</small></span><span class="usage-result ${ok ? "ok" : "failed"}">${esc(row.http_status)} ${ok ? "OK" : "Error"}</span><span>${tokens}</span><span class="chev" aria-hidden="true">›</span></summary><div class="expand"><p>${esc(row.endpoint)} · ${esc(row.ms)} ms · ${esc(day(row.ts))}</p>${row.error ? `<p>${esc(row.error)}</p>` : ""}</div></details>`;
     })
     .join("");
   const errorRates = buckets.map((b) => percent(b.failed, b.requests));
-  const body = `${top("Usage", "Last 24 hours, local time. Each fallback attempt counts as a request.")}
-  <div class="metrics" aria-label="Usage totals"><div class="metric"><small>Tokens</small><b>${compact(total("tokens"))}</b></div><div class="metric"><small>Requests</small><b>${requests}</b></div><div class="metric"><small>Error rate</small><b${failed ? ' class="warning"' : ""}>${percent(failed, requests)}%</b><small>${failed} failed requests</small></div></div>
+  const body = `<div class="top page-top usage-page-top"><h1>Usage</h1><p>Last 24 hours, hourly, local time</p></div>
+  <div class="metrics usage-metrics" aria-label="Usage totals"><div class="metric"><small>Tokens</small><b>${compact(total("tokens"))}</b></div><div class="metric"><small>Requests</small><b>${requests}</b></div><div class="metric"><small>Error rate</small><b${failed ? ' class="warning"' : ""}>${percent(failed, requests)}%</b><small>${failed} failed requests</small></div></div>
   <div class="charts">${lineChart("Tokens over time", buckets.map((b) => b.tokens), labels, "")}${lineChart("Requests over time", buckets.map((b) => b.requests), labels, "")}<figure class="chart"><figcaption><h2>Requests by provider</h2><small>${requests} requests in the selected window</small></figcaption><ol class="provider-bars">${bars}</ol></figure>${lineChart("Error rate over time", errorRates, labels, "%")}</div>
   ${quotasMarkup(db)}
   <h2 class="subhead">Provider and model</h2><div class="usage-table" role="table" aria-label="Usage by provider and model"><div class="row labels" role="row"><span role="columnheader">Provider / model</span><span role="columnheader">Requests</span><span role="columnheader">Tokens</span><span role="columnheader">Errors</span></div>${groupRows || `<p class="empty">No requests in the last 24 hours.</p>`}</div>

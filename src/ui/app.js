@@ -438,7 +438,7 @@ function playground() {
     for (const item of effortChoices) item.setAttribute("aria-pressed", String(item === choice));
   };
   effortChoices.forEach((choice) => choice.addEventListener("change", () => selectEffort(choice)));
-  const selectedEffort = effortChoices.find((choice) => choice.checked) || effortChoices.find((choice) => choice.value === "default");
+  const selectedEffort = effortChoices.find((choice) => choice.checked) || effortChoices.find((choice) => choice.value === "");
   if (selectedEffort) { selectedEffort.checked = true; selectEffort(selectedEffort); }
 
   let controller = null;

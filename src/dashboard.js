@@ -424,7 +424,7 @@ function dashboardPage(db, events, res, host) {
   const activity = recentUsage(db, 7)
     .map((row) => {
       const ok = row.status === "ok";
-      return `<li><span class="${ok ? "good" : "error"}" aria-hidden="true">${ok ? "✓" : "×"}</span><div><b>${esc(providerName(row.provider))} <span class="mono">· ${esc(row.http_status)}</span></b><small>${esc(row.model)}${row.account ? ` · ${esc(row.account)}` : ""} · ${ok ? "Succeeded" : "Failed attempt"}</small></div><time datetime="${esc(row.ts)}">${esc(utcTime(row.ts))}</time></li>`;
+      return `<li><span class="${ok ? "good" : "error"}" aria-hidden="true">${ok ? "✓" : "×"}</span><div><b>${esc(providerName(row.provider))} <span class="mono">· ${esc(row.http_status)}</span></b><small>${esc(row.model)}${row.account ? ` · @${esc(row.account)}` : ""} · ${ok ? "Succeeded" : "Failed attempt"}</small></div><time datetime="${esc(row.ts)}">${esc(utcTime(row.ts))}</time></li>`;
     })
     .join("");
   const buckets = esc(JSON.stringify(hourlyAttempts(db)));
@@ -432,7 +432,7 @@ function dashboardPage(db, events, res, host) {
   <section class="mapbox" aria-labelledby="route-title"><div class="map-head"><h2 id="route-title">Route map</h2><small>API key → Router → Provider</small></div>
   <div class="graph" id="graph" role="group" aria-label="Live routes from clients through router-mini to providers">
   <div class="lane client-lane"><small>API keys</small><div>${clients}</div></div>
-  <div class="lane router-lane"><small>Router</small>${journeyNode("router", "router-mini", "/v1", " hub")}</div>
+  <div class="lane router-lane"><small>Router</small>${journeyNode("router", "router-mini", "", " hub")}</div>
   <div class="lane provider-lane"><small>Providers</small><div>${providers}</div></div>
   </div>
   <div class="map-foot"><p class="route-summary"><output id="route-state" aria-live="polite">Waiting for requests</output> <span id="route-detail"></span></p><small class="mono" id="route-id"></small></div></section>

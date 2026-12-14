@@ -643,7 +643,7 @@ function usagePage(db, res, host) {
   const bars = Object.keys(PROVIDERS)
     .map((id) => {
       const count = byProvider.get(id) || 0;
-      return count ? `<li><span>${esc(providerName(id))}</span><div class="bar-track" aria-hidden="true"><i style="width:${percent(count, requests)}%"></i></div><b>${count}</b></li>` : "";
+      return count ? `<li><span>${esc(providerName(id))}</span><div class="bar-track" aria-hidden="true"><i style="width:${percent(count, Math.max(...byProvider.values()))}%"></i></div><b>${count}</b></li>` : "";
     })
     .join("");
   const groupRows = [...groups.values()]

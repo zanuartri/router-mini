@@ -643,7 +643,7 @@ function usagePage(db, res, host) {
   const bars = Object.keys(PROVIDERS)
     .map((id) => {
       const count = byProvider.get(id) || 0;
-      return `<li><span>${esc(providerName(id))}</span><div class="bar-track" aria-hidden="true"><i style="width:${percent(count, requests)}%"></i></div><b>${count}</b></li>`;
+      return count ? `<li><span>${esc(providerName(id))}</span><div class="bar-track" aria-hidden="true"><i style="width:${percent(count, requests)}%"></i></div><b>${count}</b></li>` : "";
     })
     .join("");
   const groupRows = [...groups.values()]
@@ -663,7 +663,7 @@ function usagePage(db, res, host) {
   const errorRates = buckets.map((b) => percent(b.failed, b.requests));
   const body = `<div class="usage-page"><div class="top page-top usage-page-top"><h1>Usage</h1><p>Last 24 hours, hourly, local time</p></div>
   <div class="metrics usage-metrics" aria-label="Usage totals"><div class="metric"><small>Tokens</small><b>${compact(total("tokens"))}</b><small>input and output</small></div><div class="metric"><small>Requests</small><b>${requests}</b><small>every fallback attempt counts</small></div><div class="metric"><small>Error rate</small><b>${percent(failed, requests)}%</b><small>${failed} failed requests</small></div></div>
-  <div class="charts usage-charts">${lineChart("Tokens over time", buckets.map((b) => b.tokens), labels, "")}${lineChart("Requests over time", buckets.map((b) => b.requests), labels, "")}<figure class="chart"><figcaption><h2>Requests by provider</h2><small>${requests} requests in the selected window</small></figcaption><ol class="provider-bars">${bars}</ol></figure>${lineChart("Error rate over time", errorRates, labels, "%")}</div>
+  <div class="charts usage-charts">${lineChart("Tokens over time", buckets.map((b) => b.tokens), labels, "")}${lineChart("Requests over time", buckets.map((b) => b.requests), labels, "")}<figure class="chart"><figcaption><h2>Requests by provider</h2></figcaption><ol class="provider-bars">${bars}</ol></figure>${lineChart("Error rate over time", errorRates, labels, "%")}</div>
   ${quotasMarkup(db)}
   <section class="usage-section"><h2 class="usage-section-title">Provider and model</h2><div class="usage-table" role="table" aria-label="Usage by provider and model"><div class="row labels" role="row"><span role="columnheader">Provider / model</span><span role="columnheader">Requests</span><span role="columnheader">Tokens</span><span role="columnheader">Errors</span></div>${groupRows || `<p class="empty">No requests in the last 24 hours.</p>`}</div></section>
   <section class="usage-section"><h2 class="usage-section-title">Recent requests</h2><div class="panel usage-recent"><div class="row labels"><span>Request</span><span>Result</span><span>Input / output tokens</span></div>${recent || `<p class="empty">No requests yet.</p>`}</div></section></div>`;

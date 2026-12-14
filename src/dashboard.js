@@ -91,7 +91,6 @@ function page(title, body, { current, flash, head = "" } = {}) {
   return `<!doctype html><html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · router-mini</title><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="stylesheet" href="/dashboard/app.css"><script src="/dashboard/app.js"></script>${head}</head><body>${signedIn ? chrome(current) : ""}<main${signedIn ? "" : ' class="signed-out"'}>${body}<output id="result" aria-live="polite"${flash && !flash.ok ? ' class="error"' : ""}>${esc(flash?.message || "")}</output></main>${DIALOGS}</body></html>`;
 }
 
-const top = (title, subtitle, aside = "") => `<div class="top"><div><h1>${title}</h1><p>${subtitle}</p></div>${aside}</div>`;
 const pageTop = (title, subtitle) => `<div class="top page-top"><h1>${title}</h1><p>${subtitle}</p></div>`;
 
 const QUOTA_MIN_SECONDS = 15;
@@ -560,19 +559,17 @@ function playgroundModelOptions(db) {
 }
 
 function playgroundPage(db, res, host) {
-  const effort = PLAYGROUND_EFFORT.map(
-    ([value, label]) => `<option value="${value}">${label}</option>`,
-  ).join("");
-  const body = `${top("Playground", "Send one prompt through the router and watch the streamed answer.")}
-  <section class="panel playground"><form id="playground-form">
-  <div class="playground-controls"><label for="playground-model">Model or combo<select id="playground-model" name="model">${playgroundModelOptions(db)}</select></label><label for="playground-effort">Effort<select id="playground-effort" name="effort">${effort}</select></label></div>
-  <label for="playground-prompt">Prompt</label><textarea id="playground-prompt" name="prompt" rows="5" required placeholder="Ask anything…"></textarea>
+  const effortControls = PLAYGROUND_EFFORT.map(([value, label]) => `<label class="effort-option"><input type="radio" name="effort-choice" value="${value}"${value === "default" ? " checked" : ""}><span>${label}</span></label>`).join("");
+  const body = `<div class="top page-top playground-page-top"><h1>Playground</h1><p>Send one prompt through the router and watch the streamed answer.</p></div>
+  <div class="playground-layout"><section class="panel playground"><h2>Prompt</h2><form id="playground-form">
+  <div class="playground-controls"><label for="playground-model">Model or combo<select id="playground-model" name="model">${playgroundModelOptions(db)}</select></label><fieldset class="effort-field"><legend>Effort</legend><div class="effort-segments">${effortControls}</div><select id="playground-effort" name="effort" hidden>${PLAYGROUND_EFFORT.map(([value, label]) => `<option value="${value}"${value === "default" ? " selected" : ""}>${label}</option>`).join("")}</select></fieldset></div>
+  <label class="prompt-field" for="playground-prompt">Prompt</label><textarea id="playground-prompt" name="prompt" rows="5" required placeholder="Ask anything…"></textarea>
   <div class="actions"><button class="primary" type="submit">Send</button><button type="button" id="playground-stop" hidden>Stop</button></div>
   </form></section>
-  <section class="answer-panel" id="playground-result" hidden aria-live="polite"><div class="answer-head"><h2>Answer</h2><span class="pill mono" id="playground-status" hidden></span></div>
+  <section class="answer-panel" id="playground-result" aria-live="polite"><div class="answer-head"><h2>Answer</h2><span class="pill mono" id="playground-status" hidden></span></div>
   <div class="skeleton-lines" id="playground-skeleton" hidden aria-hidden="true"><span class="skeleton sk-line"></span><span class="skeleton sk-line"></span><span class="skeleton sk-line sk-short"></span></div>
   <pre class="answer-text" id="playground-answer"></pre>
-  <dl class="playground-meta"><div><dt>Provider</dt><dd id="meta-provider">—</dd></div><div><dt>Fallback</dt><dd id="meta-fallback">—</dd></div><div><dt>Latency</dt><dd id="meta-latency">—</dd></div><div><dt>Tokens</dt><dd id="meta-tokens">—</dd></div></dl></section>`;
+  <dl class="playground-meta"><div><dt>Provider</dt><dd id="meta-provider">—</dd></div><div><dt>Fallback</dt><dd id="meta-fallback">—</dd></div><div><dt>Latency</dt><dd id="meta-latency">—</dd></div><div><dt>Tokens</dt><dd id="meta-tokens">—</dd></div></dl></section></div>`;
   return sendHtml(res, 200, page("Playground", body, { current: "/dashboard/playground", host }));
 }
 

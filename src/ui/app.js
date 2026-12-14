@@ -436,6 +436,9 @@ function playground() {
     usage
       ? `${Number(usage.prompt_tokens || 0).toLocaleString("en-US")} in / ${Number(usage.completion_tokens || 0).toLocaleString("en-US")} out`
       : "—";
+  form.querySelectorAll('input[name="effort-choice"]').forEach((choice) => {
+    choice.addEventListener("change", () => { form.elements.effort.value = choice.value; });
+  });
 
   let controller = null;
   form.addEventListener("submit", async (event) => {

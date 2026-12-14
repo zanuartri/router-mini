@@ -29,7 +29,7 @@ export async function getQuota(db, config, provider) {
   }
   const results = await Promise.all(rows.map((row) => quotaForAccount(config, provider, row, db)));
   const main = { ...(results.find((result) => result.ok) || results[0]) };
-  if (rows.length > 1 || provider === "chatgpt") {
+  if (rows.length || provider === "chatgpt") {
     main.accounts = results.map((result, i) => ({ label: rows[i].name, ok: result.ok, plan: result.plan, message: result.message, quotas: result.quotas }));
   }
   return main;

@@ -320,7 +320,7 @@ async function loadQuotas(refresh) {
     const quota = quotas.find((item) => item.isBalance) || quotas.reduce((best, item) => !best || item.used / (item.total || 1) > best.used / (best.total || 1) ? item : best, null);
     if (!quota) { row.append(el("small", { textContent: "No quota data." })); return row; }
     const line = el("div", { className: "quota-account-window" }, el("small", { textContent: quotaText(quota) }));
-    if (!quota.isBalance && quota.total > 0) line.prepend(el("meter", { max: quota.total, value: quota.used, "aria-label": `${label} ${quota.name}: ${quotaText(quota)}` }));
+    if (quota.total > 0) line.prepend(el("meter", { max: quota.total, value: quota.isBalance ? quota.remaining : quota.used, "aria-label": `${label} ${quota.name}: ${quotaText(quota)}` }));
     row.append(line);
     return row;
   });

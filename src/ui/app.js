@@ -49,6 +49,7 @@ document.addEventListener("DOMContentLoaded", () => {
       store.set("router-mini-theme", target.dataset.themeChoice);
     }
     if (target.dataset.open) document.getElementById(target.dataset.open).showModal();
+    if (target.dataset.copyKey) navigator.clipboard.writeText(target.dataset.copyKey).then(() => { target.textContent = "Copied"; }).catch(() => { target.textContent = "Copy failed"; });
     if (target.dataset.comboDelete) target.closest(".combo-card")?.querySelector("form[data-confirm]")?.requestSubmit();
     if (target.dataset.providerAdd) {
       const form = target.closest(".provider-card")?.querySelector(".account-form");

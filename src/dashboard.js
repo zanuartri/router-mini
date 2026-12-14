@@ -758,7 +758,7 @@ function keysPage(db, res, method, rawBody, host) {
     })
     .join("");
   const body = `<div class="top page-top key-page-top"><h1>API key</h1><button type="button" class="primary" data-open="new-key">Create key</button></div>
-  ${newKey ? `<div class="new-key"><p class="ok">New key (shown once):</p><div class="key-value"><code>${esc(newKey)}</code></div><small>Copy it now. It cannot be shown again.</small></div>` : ""}
+  ${newKey ? `<div class="new-key"><p class="ok">New key (shown once):</p><div class="key-value"><code>${esc(newKey)}</code><button type="button" class="key-copy" data-copy-key="${esc(newKey)}">Copy</button></div><small>Copy it now. It cannot be shown again.</small></div>` : ""}
   <section class="panel key-panel"><div class="section-head"><h2>Client keys</h2></div>${rows || `<p class="empty">No keys.</p>`}</section>
   <dialog id="new-key" class="key-dialog" aria-labelledby="new-key-title"><form method="post" action="/dashboard/keys"><h2 id="new-key-title">Create key</h2><p>The full key is shown once after you create it.</p><label>Client name <input name="name" required placeholder="e.g. pi"></label><div class="actions"><button formmethod="dialog" formnovalidate>Cancel</button><button class="primary">Create</button></div></form></dialog>`;
   return sendHtml(res, 200, page("API key", body, { current: "/dashboard/keys", host, flash }));

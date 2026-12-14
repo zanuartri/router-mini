@@ -72,7 +72,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const form = event.target;
     if (form.matches("form[data-chatgpt-connect]")) {
       event.preventDefault();
-      // Open in the click's synchronous stack so popup blockers allow the tab.
+      // Open blank synchronously; only trusted() below may navigate it to the auth origin.
       const popup = window.open("", "router-mini-chatgpt-login");
       const label = new FormData(form).get("label") || "chatgpt";
       const trusted = (value) => {

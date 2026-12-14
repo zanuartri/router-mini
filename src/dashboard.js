@@ -610,7 +610,7 @@ function lineChart(title, values, labels, unit) {
   const x = (i) => (i / (values.length - 1)) * 100;
   const y = (v) => 100 - (v / max) * 100;
   const summary = values.map((v, i) => (v ? `${labels[i]}: ${v}${unit}` : "")).filter(Boolean).join(", ") || "no data";
-  const guides = ["0", "33.33", "66.67", "100"].map((t) => `<i class="guide" style="top:${t}%"></i>`).join("");
+  const guides = ["0", "50", "100"].map((t) => `<i class="guide" style="top:${t}%"></i>`).join("");
   const line = values.map((v, i) => `${x(i)},${y(v)}`).join(" ");
   return `<figure class="chart"><figcaption><h2>${title}</h2></figcaption><div class="plot" role="img" aria-label="${title} by hour. ${summary}"><div class="plot-area" aria-hidden="true">${guides}<svg viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="${line}"/></svg></div><div class="x-axis" aria-hidden="true"><span>24h ago</span><span>now</span></div></div></figure>`;
 }

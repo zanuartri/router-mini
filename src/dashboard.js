@@ -566,7 +566,7 @@ function playgroundPage(db, res, host) {
   <label class="prompt-field" for="playground-prompt">Prompt</label><textarea id="playground-prompt" name="prompt" rows="5" required placeholder="Ask anything…"></textarea>
   <div class="actions"><button class="primary" type="submit">Send</button><button type="button" id="playground-stop" hidden>Stop</button></div>
   </form></section>
-  <section class="answer-panel" id="playground-result" aria-live="polite"><div class="answer-head"><h2>Answer</h2><span class="pill mono" id="playground-status" hidden></span></div>
+  <section class="answer-panel" id="playground-result" hidden aria-live="polite"><div class="answer-head"><h2>Answer</h2><span class="pill mono" id="playground-status" hidden></span></div>
   <div class="skeleton-lines" id="playground-skeleton" hidden aria-hidden="true"><span class="skeleton sk-line"></span><span class="skeleton sk-line"></span><span class="skeleton sk-line sk-short"></span></div>
   <pre class="answer-text" id="playground-answer"></pre>
   <dl class="playground-meta"><div><dt>Provider</dt><dd id="meta-provider">—</dd></div><div><dt>Fallback</dt><dd id="meta-fallback">—</dd></div><div><dt>Latency</dt><dd id="meta-latency">—</dd></div><div><dt>Tokens</dt><dd id="meta-tokens">—</dd></div></dl></section></div>`;

@@ -734,8 +734,9 @@ function combosPage(db, res, method, rawBody, host) {
       return `<details class="combo-card" name="combo-list"${combo.name === "default" ? " open" : ""}><summary class="combo-summary"><span class="combo-chevron" aria-hidden="true">›</span><span class="combo-title"><b>${name}</b><small>${combo.models.length} seats · ${esc(combo.models.map(comboSummary).join(" → "))}</small></span></summary><div class="expand"><form method="post" action="/dashboard/combos"><input type="hidden" name="name" value="${name}">${modelOrder(db, combo.models)}</form><form method="post" action="/dashboard/combos" data-confirm="Delete combo ${name}"><input type="hidden" name="name" value="${name}"><input type="hidden" name="action" value="delete"><button class="danger combo-delete">Delete combo</button></form></div></details>`;
     })
     .join("");
-  const body = `${top("Combo", "Ordered model routes for automatic fallback.", `<button type="button" class="primary" data-open="new-combo">Create combo</button>`)}
+  const body = `${pageTop("Combo", "Each combo is an ordered list of model seats.")}
   <div class="combo-cards">${combos || `<p class="empty">No combos yet.</p>`}</div>
+  <button type="button" class="new-combo-trigger" data-open="new-combo">+ New combo</button>
   <dialog id="new-combo" aria-labelledby="new-combo-title"><form method="post" action="/dashboard/combos"><h2 id="new-combo-title">Create combo</h2><label>Combo name <input name="name" required></label>${modelOrder(db, [])}<div class="actions"><button formmethod="dialog" formnovalidate>Cancel</button><button class="primary">Create</button></div></form></dialog>`;
   return sendHtml(res, 200, page("Combo", body, { current: "/dashboard/combos", host, flash }));
 }

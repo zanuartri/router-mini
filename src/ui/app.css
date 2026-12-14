@@ -135,12 +135,7 @@ main{padding:22px 32px 46px}
 .activity li>span{font:11px Consolas,monospace}.activity li>div{min-width:0}
 .activity li b{font-size:12px;overflow-wrap:anywhere}.activity li small{font-size:11px}.activity li time{font-size:11px}
 .empty-copy{padding:14px;border-top:1px solid var(--row-line)}
-.quota-section,.traffic{margin-top:17px}
-.quota-section .section-head{min-height:40px}
-.quota-section .quota-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
-.quota-card{padding:10px;min-height:112px;display:grid;align-content:start;gap:2px}.quota-card h3{font-size:13px}
-.quota-card strong{font-size:19px;line-height:1.15;letter-spacing:-.025em;margin:3px 0 0}
-.quota-card meter{height:8px;margin:2px 0 0}.quota-card small{font-size:11px}.meter-slot{display:block;height:8px;margin-top:2px}
+.quota-section,.traffic{margin-top:22px}.dashboard-quota .section-head{min-height:34px;margin:0 0 6px}.dashboard-quota .section-head h2{font-size:17px;font-weight:700}.dashboard-quota .quota-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.dashboard-quota .quota-card{padding:10px 12px;min-width:0;min-height:0;display:block;border:1px solid var(--line);border-radius:10px;background:var(--surface)}.dashboard-quota .quota-head{display:flex;align-items:center;justify-content:space-between;gap:6px;padding-bottom:8px;border-bottom:1px solid var(--row-line)}.dashboard-quota .quota-head h3{font-size:12px;font-weight:700}.dashboard-quota .quota-head small{font-size:10px;white-space:nowrap}.dashboard-quota .quota-card>small.quota-account{display:block;margin-top:8px;padding-top:7px;border-top:1px solid var(--row-line);font-size:11px;color:var(--ink)}.dashboard-quota .quota-card meter{display:block;width:100%;height:6px;margin:3px 0 4px}.dashboard-quota .quota-card strong,.dashboard-quota .quota-card>small:not(.quota-account),.dashboard-quota .quota-card>.meter-slot{display:none}.dashboard-quota .quota-card .quota-head+small:not(.quota-account){display:block;margin-top:8px;color:var(--muted);font-size:11px}.meter-slot{display:block;height:6px;margin-top:2px}
 .skeleton-card{min-height:112px}
 .traffic{padding-block:10px 12px}.traffic .section-head{align-items:start}.traffic label{font-size:12px;white-space:nowrap}
 #traffic-summary{font-size:12px}.traffic-plot{display:grid;grid-template-columns:24px 1fr;gap:6px}

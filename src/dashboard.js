@@ -430,7 +430,7 @@ function dashboardPage(db, events, res, host) {
   <div class="map-foot"><p class="route-summary"><output id="route-state" aria-live="polite">Waiting for requests</output> <span id="route-detail"></span></p><small class="mono" id="route-id"></small></div></section>
   <section class="activity" aria-labelledby="activity-title"><div class="section-head"><h2 id="activity-title">Recent activity</h2><a href="/dashboard/usage">Usage <span aria-hidden="true">↗</span></a></div><ol id="activity">${activity}</ol>${activity ? "" : `<p id="activity-empty" class="empty-copy">No requests yet.</p>`}</section>
   </div>
-  <section class="quota-section" aria-labelledby="dashboard-quotas"><div class="section-head"><h2 id="dashboard-quotas">Provider limits &amp; balances</h2><a href="/dashboard/providers">Providers <span aria-hidden="true">↗</span></a></div>${quotaGrid(db)}</section>
+  <section class="quota-section dashboard-quota" aria-labelledby="dashboard-quotas"><div class="section-head"><h2 id="dashboard-quotas">Provider limits &amp; balances</h2><a href="/dashboard/providers">Providers <span aria-hidden="true">↗</span></a></div>${quotaGrid(db)}</section>
   <section class="traffic" aria-labelledby="traffic-title"><div class="section-head"><div><h2 id="traffic-title">Provider attempts</h2><p id="traffic-summary"></p></div><label>Period <select id="chart-period"><option value="6">Last 6 hours</option><option value="3">Last 3 hours</option><option value="24">Last 24 hours</option></select></label></div><div id="traffic-bars" data-buckets="${buckets}"></div></section>`;
   return sendHtml(res, 200, page("Dashboard", body, { current: "/dashboard", host }));
 }

@@ -349,10 +349,12 @@ async function loadQuotas(refresh) {
     const window = fullest(windows);
     const value = balance || window;
     const status = quota.ok ? "Connected" : /credential|authentication|api key/i.test(quota.message || "") ? "Key required" : "Unavailable";
-    const node = el("article", { className: "quota-card" }, el("h3", { textContent: quota.name }));
+    const accountCount = quota.accounts?.length ?? (quota.ok ? 1 : 0);
+    const node = el("article", { className: "quota-card" }, el("header", { className: "quota-head" }, el("h3", { textContent: quota.name }), el("small", { textContent: accountCount ? `${accountCount} ${accountCount === 1 ? "account" : "accounts"}` : "No accounts" })));
     node.append(el("small", { textContent: `${value ? kindOf(value) : "Quota"} · ${status}` }));
     if (!value) {
-      node.append(el("strong", { textContent: "Unavailable" }), el("span", { className: "meter-slot" }), el("small", { textContent: quota.message || "No quota data." }));
+      if (!accountCount) node.append(el("small", { textContent: "Add an API key in Providers to see limits." }));
+      else node.append(el("small", { textContent: "No quota data." }), el("span", { className: "meter-slot" }));
       return withAccounts(node, quota);
     }
     node.append(el("strong", { textContent: quotaText(value) }));

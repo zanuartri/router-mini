@@ -351,9 +351,9 @@ async function loadQuotas(refresh) {
     const status = quota.ok ? "Connected" : /credential|authentication|api key/i.test(quota.message || "") ? "Key required" : "Unavailable";
     const accountCount = quota.accounts?.length ?? (quota.ok ? 1 : 0);
     const node = el("article", { className: "quota-card" }, el("header", { className: "quota-head" }, el("h3", { textContent: quota.name }), el("small", { textContent: accountCount ? `${accountCount} ${accountCount === 1 ? "account" : "accounts"}` : "No accounts" })));
-    node.append(el("small", { textContent: `${value ? kindOf(value) : "Quota"} · ${status}` }));
+    node.append(el("small", { textContent: !accountCount ? "Add an API key in Providers to see limits." : `${value ? kindOf(value) : "Quota"} · ${status}` }));
     if (!value) {
-      if (!accountCount) node.append(el("small", { textContent: "Add an API key in Providers to see limits." }));
+      if (!accountCount) return withAccounts(node, quota);
       else node.append(el("small", { textContent: "No quota data." }), el("span", { className: "meter-slot" }));
       return withAccounts(node, quota);
     }
@@ -750,6 +750,13 @@ function routeMap() {
 }
 
 // Hourly provider attempts, drawn from server-rendered buckets (UTC); the select picks how many hours to show.
+function providerAttemptScale(buckets) {
+  const max = Math.max(0, ...buckets.map((bucket) => bucket.ok + bucket.failed));
+  const axisMax = Math.max(18, Math.ceil(max / 3) * 3);
+  const step = axisMax / 3;
+  return { axis: [axisMax, step * 2, step, 0], heights: buckets.map(({ ok, failed }) => ({ ok: (ok / axisMax) * 100, failed: (failed / axisMax) * 100 })) };
+}
+
 function traffic() {
   const root = document.getElementById("traffic-bars");
   const select = document.getElementById("chart-period");

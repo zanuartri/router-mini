@@ -610,11 +610,9 @@ function lineChart(title, values, labels, unit) {
   const x = (i) => (i / (values.length - 1)) * 100;
   const y = (v) => 100 - (v / max) * 100;
   const summary = values.map((v, i) => (v ? `${labels[i]}: ${v}${unit}` : "")).filter(Boolean).join(", ") || "no data";
-  const ticks = [1, 2 / 3, 1 / 3, 0].map((f) => `<span>${compact(max * f)}${unit}</span>`).join("");
   const guides = ["0", "33.33", "66.67", "100"].map((t) => `<i class="guide" style="top:${t}%"></i>`).join("");
   const line = values.map((v, i) => `${x(i)},${y(v)}`).join(" ");
-  const dots = values.map((v, i) => `<i class="plot-dot" style="left:${x(i)}%;top:${y(v)}%" title="${labels[i]} · ${v}${unit}"></i>`).join("");
-  return `<figure class="chart"><figcaption><h2>${title}</h2></figcaption><div class="plot" role="img" aria-label="${title} by hour. ${summary}"><div class="y-axis mono" aria-hidden="true">${ticks}</div><div class="plot-area" aria-hidden="true">${guides}<svg viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="${line}"/></svg>${dots}</div><div class="x-axis mono" aria-hidden="true"><span>${labels[0]}</span><span>${labels[12]}</span><span>${labels.at(-1)}</span></div></div></figure>`;
+  return `<figure class="chart"><figcaption><h2>${title}</h2></figcaption><div class="plot" role="img" aria-label="${title} by hour. ${summary}"><div class="plot-area" aria-hidden="true">${guides}<svg viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="${line}"/></svg></div><div class="x-axis" aria-hidden="true"><span>24h ago</span><span>now</span></div></div></figure>`;
 }
 
 function usagePage(db, res, host) {
@@ -664,7 +662,7 @@ function usagePage(db, res, host) {
     .join("");
   const errorRates = buckets.map((b) => percent(b.failed, b.requests));
   const body = `<div class="usage-page"><div class="top page-top usage-page-top"><h1>Usage</h1><p>Last 24 hours, hourly, local time</p></div>
-  <div class="metrics usage-metrics" aria-label="Usage totals"><div class="metric"><small>Tokens</small><b>${compact(total("tokens"))}</b></div><div class="metric"><small>Requests</small><b>${requests}</b></div><div class="metric"><small>Error rate</small><b${failed ? ' class="warning"' : ""}>${percent(failed, requests)}%</b><small>${failed} failed requests</small></div></div>
+  <div class="metrics usage-metrics" aria-label="Usage totals"><div class="metric"><small>Tokens</small><b>${compact(total("tokens"))}</b><small>input and output</small></div><div class="metric"><small>Requests</small><b>${requests}</b><small>every fallback attempt counts</small></div><div class="metric"><small>Error rate</small><b>${percent(failed, requests)}%</b><small>${failed} failed requests</small></div></div>
   <div class="charts">${lineChart("Tokens over time", buckets.map((b) => b.tokens), labels, "")}${lineChart("Requests over time", buckets.map((b) => b.requests), labels, "")}<figure class="chart"><figcaption><h2>Requests by provider</h2><small>${requests} requests in the selected window</small></figcaption><ol class="provider-bars">${bars}</ol></figure>${lineChart("Error rate over time", errorRates, labels, "%")}</div>
   ${quotasMarkup(db)}
   <section class="usage-section"><h2 class="usage-section-title">Provider and model</h2><div class="usage-table" role="table" aria-label="Usage by provider and model"><div class="row labels" role="row"><span role="columnheader">Provider / model</span><span role="columnheader">Requests</span><span role="columnheader">Tokens</span><span role="columnheader">Errors</span></div>${groupRows || `<p class="empty">No requests in the last 24 hours.</p>`}</div></section>

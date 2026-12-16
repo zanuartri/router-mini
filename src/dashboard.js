@@ -439,7 +439,7 @@ function dashboardPage(db, events, res, host) {
   <section class="activity" aria-labelledby="activity-title"><div class="section-head"><h2 id="activity-title">Recent activity</h2><a href="/dashboard/usage">Usage <span aria-hidden="true">↗</span></a></div><ol id="activity">${activity}</ol>${activity ? "" : `<p id="activity-empty" class="empty-copy">No requests yet.</p>`}</section>
   </div>
   <section class="quota-section dashboard-quota" aria-labelledby="dashboard-quotas"><div class="section-head"><h2 id="dashboard-quotas">Provider limits &amp; balances</h2><a href="/dashboard/providers">Providers <span aria-hidden="true">↗</span></a></div>${quotaGrid(db)}</section>
-  <section class="traffic" aria-labelledby="traffic-title"><div class="section-head"><div><h2 id="traffic-title">Provider attempts</h2><p id="traffic-summary"></p></div><label>Period <select id="chart-period"><option value="6">Last 6 hours</option><option value="3">Last 3 hours</option><option value="24">Last 24 hours</option></select></label></div><div id="traffic-bars" data-buckets="${buckets}"></div></section>`;
+  <section class="traffic" aria-labelledby="traffic-title"><div class="section-head"><div><h2 id="traffic-title">Provider attempts</h2><p id="traffic-summary"></p></div><label>Period <div class="custom-select" id="chart-period" data-value="6" aria-label="Period"><input type="hidden" value="6"><button type="button" class="select-trigger" aria-haspopup="listbox" aria-expanded="false">Last 6 hours</button><div class="select-menu" role="listbox" hidden><button type="button" role="option" data-value="6" aria-selected="true">Last 6 hours</button><button type="button" role="option" data-value="3" aria-selected="false">Last 3 hours</button><button type="button" role="option" data-value="24" aria-selected="false">Last 24 hours</button></div></div></label></div><div id="traffic-bars" data-buckets="${buckets}"></div></section>`;
   return sendHtml(res, 200, page("Dashboard", body, { current: "/dashboard", host }));
 }
 
@@ -466,7 +466,7 @@ function renderProviderDetails(id, rows, quotaOn, db) {
       ? `<div class="account-list">${accountRows || '<p class="accounts-empty">No accounts yet.</p>'}</div>${oauth ? `<form class="account-add" data-chatgpt-connect method="get" action="/dashboard/providers/chatgpt/connect"><label>Label</label><input name="label" required maxlength="40" placeholder="e.g. luna-main"><button class="primary">Connect ChatGPT</button></form>` : ""}`
       : "";
     const enabledSet = enabledModels(db);
-    const accountPick = matching.length > 1 ? `<label title="Choose account for model tests">Test with <select data-test-account aria-label="Test with account"><option value="">Any account</option>${matching.map((row) => `<option value="${esc(row.name)}">${esc(row.name)}</option>`).join("")}</select></label>` : "";
+    const accountPick = matching.length > 1 ? `<label title="Choose account for model tests">Test with <div class="custom-select" data-test-account data-value="" aria-label="Test with account"><input type="hidden" value=""><button type="button" class="select-trigger" aria-haspopup="listbox" aria-expanded="false">Any account</button><div class="select-menu" role="listbox" hidden><button type="button" role="option" data-value="" aria-selected="true">Any account</button>${matching.map((row) => `<button type="button" role="option" data-value="${esc(row.name)}" aria-selected="false">${esc(row.name)}</button>`).join("")}</div></div></label>` : "";
     const modelRows = (MODEL_CATALOG[id] || [])
       .filter((entry) => (entry[4] || "llm") === "llm")
       .map(
@@ -555,13 +555,13 @@ function playgroundModelOptions(db) {
     });
   const preferred = defaultPlaygroundModel(db);
   const option = (value, label) =>
-    `<option value="${esc(value)}"${value === preferred ? " selected" : ""}>${esc(label)}</option>`;
+    `<button type="button" role="option" data-value="${esc(value)}" aria-selected="${value === preferred}">${esc(label)}</button>`;
   const groups = preferred
     ? []
-    : [`<option value="" disabled selected>No model configured — add a key and enable a model in Providers</option>`];
-  if (combos.length) groups.push(`<optgroup label="Combos">${combos.map((name) => option(name, `Combo · ${name}`)).join("")}</optgroup>`);
+    : [`<button type="button" role="option" data-value="" aria-selected="true" disabled>No model configured — add a key and enable a model in Providers</button>`];
+  if (combos.length) groups.push(`<div role="group" aria-label="Combos">${combos.map((name) => option(name, `Combo · ${name}`)).join("")}</div>`);
   for (const [group, list] of Map.groupBy(models, (model) => model.group)) {
-    groups.push(`<optgroup label="${esc(group)}">${list.map((model) => option(model.value, model.label)).join("")}</optgroup>`);
+    groups.push(`<div role="group" aria-label="${esc(group)}">${list.map((model) => option(model.value, model.label)).join("")}</div>`);
   }
   return groups.join("");
 }
@@ -570,7 +570,7 @@ function playgroundPage(db, res, host) {
   const effortControls = PLAYGROUND_EFFORT.map(([value, label]) => `<label class="effort-option"><input type="radio" name="effort-choice" aria-pressed="${value === "default"}" value="${value}"${value === "default" ? " checked" : ""}><span>${label}</span></label>`).join("");
   const body = `<div class="top page-top playground-page-top"><h1>Playground</h1><p>Send one prompt through the router and watch the streamed answer.</p></div>
   <div class="playground-layout"><section class="panel playground"><h2>Prompt</h2><form id="playground-form">
-  <div class="playground-controls"><label for="playground-model">Model or combo<select id="playground-model" name="model">${playgroundModelOptions(db)}</select></label><fieldset class="effort-field"><legend>Effort</legend><div class="effort-segments">${effortControls}</div><select id="playground-effort" name="effort" hidden>${PLAYGROUND_EFFORT.map(([value, label]) => `<option value="${value}"${value === "default" ? " selected" : ""}>${label}</option>`).join("")}</select></fieldset></div>
+  <div class="playground-controls"><label>Model or combo<div class="custom-select" id="playground-model" data-name="model" data-value="${esc(defaultPlaygroundModel(db))}" aria-label="Model or combo"><button type="button" class="select-trigger" aria-haspopup="listbox" aria-expanded="false">${esc(defaultPlaygroundModel(db) ? `Combo · ${defaultPlaygroundModel(db)}` : "Choose a model")}</button><div class="select-menu" role="listbox" hidden>${playgroundModelOptions(db)}</div><input type="hidden" name="model" value="${esc(defaultPlaygroundModel(db))}"></div></label><fieldset class="effort-field"><legend>Effort</legend><div class="effort-segments">${effortControls}</div><input type="hidden" id="playground-effort" name="effort" value=""></fieldset></div>
   <label class="prompt-field" for="playground-prompt">Prompt</label><textarea id="playground-prompt" name="prompt" rows="5" required placeholder="Ask anything…"></textarea>
   <div class="actions"><button class="primary" type="submit">Send</button><button type="button" id="playground-stop" hidden>Stop</button></div>
   </form></section>
@@ -697,7 +697,7 @@ function modelOrder(db, models) {
       return `<details class="route-group"><summary>${esc(title)} <small>${llm.length} models${suffix ? " · this account only" : " · accounts in order"}</small></summary><div>${items}</div></details>`;
     });
   });
-  return `<div class="route-picker"><input type="hidden" name="models" value="${esc(models.join("\n"))}"><ol class="route-list" aria-label="Model seats"></ol><div class="seat-add"><select class="seat-model" aria-label="Choose an enabled model"><option value="">Choose an enabled model</option></select><button type="button" class="primary seat-add-button">Add seat</button></div><p class="seat-note">A seat in cooldown is skipped unless it is the last one. Pin a seat to an account with model@label.</p><div class="route-pool">${groups.join("")}</div></div>`;
+  return `<div class="route-picker"><input type="hidden" name="models" value="${esc(models.join("\n"))}"><ol class="route-list" aria-label="Model seats"></ol><div class="seat-add"><div class="custom-select seat-model" data-value="" aria-label="Choose an enabled model"><button type="button" class="select-trigger" aria-haspopup="listbox" aria-expanded="false">Choose an enabled model</button><div class="select-menu" role="listbox" hidden></div><input type="hidden" value=""></div><button type="button" class="primary seat-add-button">Add seat</button></div><p class="seat-note">A seat in cooldown is skipped unless it is the last one. Pin a seat to an account with model@label.</p><div class="route-pool">${groups.join("")}</div></div>`;
 }
 
 function combosPage(db, res, method, rawBody, host) {

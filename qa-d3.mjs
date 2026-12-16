@@ -1,0 +1,28 @@
+import { spawn, execFileSync } from "node:child_process";
+import net from "node:net";
+import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+const port = await new Promise((resolve, reject) => { const s=net.createServer(); s.once("error",reject); s.listen(0,"127.0.0.1",()=>{const p=s.address().port;s.close(()=>resolve(p));}); });
+const dataDir=fs.mkdtempSync(path.join(os.tmpdir(),"router-mini-d3-"));
+const browserExe="C:/nvm4w/nodejs/node_modules/agent-browser/bin/agent-browser-win32-x64.exe", session=`d3-${process.pid}`;
+const run=(a)=>execFileSync(browserExe,["--session",session,...a],{encoding:"utf8",stdio:"pipe"});
+const log=fs.openSync(path.join(dataDir,"server.log"),"w");
+const upstream=await new Promise((resolve,reject)=>{const s=http.createServer((req,res)=>{let body;if(req.url.startsWith("/alpha/whoami"))body={};else if(req.url.startsWith("/alpha/billing/credits"))body={credits:{monthlyCredits:20,purchasedCredits:0,freeCredits:0},windowLimits:{fiveHour:{used:1,cap:100,resetAt:"2026-12-15T00:00:00Z"},weekly:{used:63,cap:100,resetAt:"2026-12-21T00:00:00Z"}}};else if(req.url.startsWith("/alpha/billing/subscriptions"))body={data:{planId:"Command Code",currentPeriodEnd:"2026-12-21T00:00:00Z"}};else if(req.url==="/v1/usage")body={usage:{monthly:{percent:68,resetsAt:"2026-12-21T00:00:00Z"}}};else if(req.url==="/user/balance")body={is_available:true,balance_infos:[{currency:"USD",total_balance:"8.70"}]};else body={};res.writeHead(200,{"Content-Type":"application/json"});res.end(JSON.stringify(body));});s.once("error",reject);s.listen(0,"127.0.0.1",()=>resolve({server:s,port:s.address().port}));});
+const server=spawn(process.execPath,["--disable-warning=ExperimentalWarning","src/server.js"],{cwd:process.cwd(),env:{...process.env,ROUTER_MINI_PORT:String(port),ROUTER_MINI_DATA_DIR:dataDir,ROUTER_MINI_CHATGPT_OPEN_BROWSER:"0",ROUTER_MINI_COMMANDCODE_BASE_URL:`http://127.0.0.1:${upstream.port}`,ROUTER_MINI_OPENCODE_GO_ROOT:`http://127.0.0.1:${upstream.port}`,ROUTER_MINI_DEEPSEEK_BASE_URL:`http://127.0.0.1:${upstream.port}`},stdio:["ignore",log,log]});
+try {
+ let ready=false;for(let i=0;i<80;i++){if(server.exitCode!==null)throw new Error("child server exited");try{if((await fetch(`http://127.0.0.1:${port}/dashboard`)).status<500){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,250));}if(!ready)throw new Error("child server readiness timeout");
+ const db=new DatabaseSync(path.join(dataDir,"router-mini.sqlite"));
+ const now=new Date().toISOString();const insert=db.prepare("INSERT INTO providers(id,provider,name,auth_type,data,active,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?)");
+ for(const [id,provider,label] of [["cc1","commandcode","cmc"],["cc2","commandcode","cmc2"],["cc3","commandcode","cmc3"],["oc1","opencode-go","ocg-main"],["oc2","opencode-go","ocg-backup"],["ds1","deepseek","ds-key"]])insert.run(id,provider,label,"api_key",JSON.stringify({apiKey:"qa"}),now,now);
+ db.prepare("INSERT INTO meta(key,value) VALUES('quota_enabled','1') ON CONFLICT(key) DO UPDATE SET value='1'").run();
+ const add=db.prepare("INSERT INTO usage_log(ts,provider,model,endpoint,status,http_status,prompt_tokens,completion_tokens,ms,error,account) VALUES(?,?,?,?,?,?,?,?,?,?,?)");
+ const ok=[9,13,11,15,8,8], fail=[1,2,0,3,1,4];const start=Date.now();for(let i=0;i<6;i++){const ts=new Date(start-(5-i)*3600000).toISOString();for(let n=0;n<ok[i];n++)add.run(ts,"commandcode","glm-5.1","/v1/chat/completions","ok",200,50,40,200,null,i<3?"cmc":"cmc2");for(let n=0;n<fail[i];n++)add.run(ts,"commandcode","glm-5.1","/v1/chat/completions","failed",429,50,0,200,"Rate limit exceeded","cmc");}
+ db.close();
+ run(["set","viewport","1280","1000"]);run(["open",`http://127.0.0.1:${port}/dashboard`]);if(run(["snapshot","-i"]).includes("Sign in")){run(["fill",'input[type="password"]',"1234"]);run(["click","button.primary"]);await new Promise(r=>setTimeout(r,1700));run(["open",`http://127.0.0.1:${port}/dashboard`]);}
+ run(["eval",`fetch=async (url,...args)=>String(url).includes('/dashboard/quotas')?new Response(JSON.stringify({enabled:true,quotas:[{provider:'commandcode',name:'Command Code',ok:true,accounts:[{label:'cmc',ok:true,quotas:[{name:'Credits',isBalance:true,currency:'USD',remaining:12.4,used:0,total:25},{name:'Session (5h)',used:0,total:100}]},{label:'cmc2',ok:true,quotas:[{name:'Credits',isBalance:true,currency:'USD',remaining:3.1,used:0,total:25},{name:'Session (5h)',used:3,total:100},{name:'Weekly',used:63,total:100}]},{label:'cmc3',ok:true,quotas:[{name:'Credits',isBalance:true,currency:'USD',remaining:0,used:0,total:25}]}]},{provider:'opencode-go',name:'OpenCode Go',ok:true,accounts:[{label:'ocg-main',ok:true,quotas:[{name:'Monthly',used:68,total:100,percent:true}]},{label:'ocg-backup',ok:true,quotas:[{name:'Monthly',used:0,total:100,percent:true}]}]},{provider:'deepseek',name:'DeepSeek',ok:true,accounts:[{label:'ds-key',ok:true,quotas:[{name:'Balance (USD)',isBalance:true,currency:'USD',remaining:8.7,total:10,used:1.3}]}]}]}),{status:200,headers:{'Content-Type':'application/json'}}):window.__d3Fetch(url,...args); window.__d3Fetch=window.fetch.bind(window);`]);
+ await new Promise(r=>setTimeout(r,600));run(["screenshot",`C:/Users/zen/Desktop/workspace/design/router-mini/impl-qa/d3/Dashboard-implementation.png`]);
+ process.stderr.write(JSON.stringify({port,dataDir,seededAccounts:6,attempts:75,failed:11})+"\n");
+} finally {try{run(["close"])}catch{}if(server.exitCode===null)server.kill();upstream.server.close();fs.closeSync(log);}

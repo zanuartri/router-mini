@@ -597,7 +597,8 @@ test("dashboard pages and assets render without secrets", async () => {
     assert.doesNotMatch(result.text, /cc-key|go-key|or-key/);
     if (pathname === "/dashboard/combos") {
       assert.match(result.text, /class="combo-card"/);
-      assert.match(result.text, /class="seat-model"/);
+      assert.match(result.text, /class="custom-select seat-model"/);
+      assert.doesNotMatch(result.text, /<select\b/);
       assert.match(result.text, /seat-add-button/);
       assert.match(result.text, /name="models"/);
       assert.doesNotMatch(result.text, /Move .* up|Move .* down/);
@@ -665,8 +666,10 @@ test("playground streams through the dashboard session and reports routing detai
   const cookie = await dashboardCookie();
   const page = await call("/dashboard/playground", { key: null, headers: { Cookie: cookie } });
   assert.equal(page.response.status, 200);
-  assert.match(page.text, /<option value="fallback-test" selected>/);
-  assert.doesNotMatch(page.text, /<option value="utama" selected>/);
+  assert.match(page.text, /class="custom-select" id="playground-model" data-name="model" data-value="fallback-test"/);
+  assert.match(page.text, /role="option" data-value="fallback-test" aria-selected="true"/);
+  assert.doesNotMatch(page.text, /role="option" data-value="utama" aria-selected="true"/);
+  assert.doesNotMatch(page.text, /<select\b/);
   assert.doesNotMatch(page.text, /type="password"/);
 
   assert.equal((await call("/dashboard/playground/chat", { method: "POST", key: null, body: { prompt: "hi" } })).response.status, 401);
@@ -725,7 +728,9 @@ test("playground default uses the first combo, then an enabled model, then expla
   router.db.prepare("DELETE FROM combos").run();
   try {
     const noCombo = await call("/dashboard/playground", { key: null, headers: { Cookie: cookie } });
-    assert.match(noCombo.text, /<option value="cmc\/deepseek\/deepseek-v4-flash" selected>/);
+    assert.match(noCombo.text, /data-value="cmc\/deepseek\/deepseek-v4-flash" aria-label="Model or combo"/);
+    assert.match(noCombo.text, /role="option" data-value="cmc\/deepseek\/deepseek-v4-flash" aria-selected="true"/);
+    assert.doesNotMatch(noCombo.text, /<select\b/);
     router.db.prepare("DELETE FROM meta WHERE key = 'enabled_models'").run();
     const empty = await call("/dashboard/playground", { key: null, headers: { Cookie: cookie } });
     assert.match(empty.text, /No model configured/);

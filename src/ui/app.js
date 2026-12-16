@@ -433,7 +433,7 @@ function playground() {
       const response = await fetch("/dashboard/playground/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: form.elements.model.value, effort: form.elements.effort.value, prompt: text }),
+        body: JSON.stringify({ model: form.querySelector('input[name="model"]').value, effort: form.elements.effort.value, prompt: text }),
         signal: controller.signal,
       });
       if (!response.ok) {
@@ -571,6 +571,7 @@ function routeMap() {
   const resizer = new ResizeObserver(draw);
   resizer.observe(graph);
   for (const node of Object.values(nodes)) resizer.observe(node);
+  window.addEventListener("resize", draw, { passive: true });
 
   // Unknown clients get their fallback node only while they send traffic.
   const addFallback = () => {
@@ -735,7 +736,7 @@ function traffic() {
     // Server-rendered buckets are the only source; a bad payload just draws nothing.
   }
   const draw = () => {
-    const buckets = all.slice(-Number(select.value));
+    const buckets = all.slice(-Number(select.dataset.value));
     const total = buckets.reduce((n, b) => n + b.ok + b.failed, 0);
     const failed = buckets.reduce((n, b) => n + b.failed, 0);
     summary.textContent = total ? `${total} attempts · ${failed} failed · UTC` : "No attempts in this period";

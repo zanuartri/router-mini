@@ -902,10 +902,12 @@ test("quota checks can be disabled, cached and given a fetch period", async () =
   assert.doesNotMatch(providersPage.text, /Balance checks are off/);
   assert.doesNotMatch(providersPage.text, /Provider limits &amp; balances/);
   assert.doesNotMatch(providersPage.text, /id="check-quota"/);
-  assert.match(providersPage.text, /name="enabled" value="1">/);
-  assert.match(providersPage.text, /class="quota-settings"/);
-  assert.match(providersPage.text, /class="quota-note"/);
-  assert.ok(providersPage.text.indexOf('class="provider-cards">') < providersPage.text.indexOf('class="quota-settings"'));
+  assert.doesNotMatch(providersPage.text, /class="quota-settings"|class="quota-note"/);
+  const usagePage = await call("/dashboard/usage", { key: null, headers: { Cookie: cookie } });
+  assert.equal(usagePage.response.status, 200);
+  assert.match(usagePage.text, /name="enabled" value="1">/);
+  assert.match(usagePage.text, /class="quota-settings"/);
+  assert.match(usagePage.text, /class="quota-note"/);
   assert.match(providersPage.text, /data-quota="deepseek">off</);
   assert.match(providersPage.text, /class="account-row"/);
   assert.doesNotMatch(providersPage.text, /<section class="provider-card api-provider"><header class="pc-head"><div class="pc-title"><b>DeepSeek<\/b>[\s\S]*?<div class="models-form"/);

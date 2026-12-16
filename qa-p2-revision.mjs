@@ -63,8 +63,27 @@ for (const [id, provider, name, auth, data] of [
   ["ds1", "deepseek", "ds-key", "api_key", { apiKey: "qa-ds1" }],
 ]) insert.run(id, provider, name, auth, JSON.stringify(data), now, now);
 setMeta(db, "quota_enabled", "1");
-const enabledCommandCode = MODEL_CATALOG.commandcode.filter((entry) => (entry[4] || "llm") === "llm").slice(0, 12).map((entry) => entry[0]);
-setMeta(db, "enabled_models", JSON.stringify(["chatgpt|gpt-6-luna", "chatgpt|gpt-6-luna[1m]", ...enabledCommandCode.map((model) => `commandcode|${model}`)]));
+const designCommandModels = [["glm-5.1", "GLM 5.1"], ["deepseek-v4-flash", "DeepSeek V4 Flash"], ["qwen3-coder", "Qwen3 Coder"], ["kimi-k2", "Kimi K2"]];
+setMeta(db, "custom_models", JSON.stringify({ commandcode: designCommandModels }));
+const enabledCommandCode = [
+  ...designCommandModels.map(([model]) => model),
+  "deepseek/deepseek-v4-flash-vision-exp",
+  "deepseek/deepseek-v4.1-flash-ultrafast",
+  "moonshotai/Kimi-K3.1-Pro",
+  "moonshotai/Kimi-K3",
+  "moonshotai/Kimi-K2.7-Code",
+  "moonshotai/Kimi-K2.7-Code-Highspeed",
+  "moonshotai/Kimi-K2.6",
+  "deepseek/deepseek-v4-pro",
+  "deepseek/deepseek-v4-flash",
+];
+const enabledDeepSeek = MODEL_CATALOG.deepseek.filter((entry) => (entry[4] || "llm") === "llm").slice(0, 2).map((entry) => entry[0]);
+setMeta(db, "enabled_models", JSON.stringify([
+  "chatgpt|gpt-6-luna",
+  "chatgpt|gpt-6-luna[1m]",
+  ...enabledCommandCode.map((model) => `commandcode|${model}`),
+  ...enabledDeepSeek.map((model) => `deepseek|${model}`),
+]));
 db.prepare("UPDATE providers SET active=0 WHERE id='oc2'").run();
 db.close();
 
@@ -164,8 +183,11 @@ const LIGHT_ROWS = [
   ["Add model button", "frame", "Add model", 837.5, '[data-provider-card="commandcode"] .model-add button'],
   ["OpenCode Go card", "frame", "provider-card · OpenCode Go", 903, '[data-provider-card="opencode-go"]'],
   ["DeepSeek card", "frame", "provider-card · DeepSeek", 1268, '[data-provider-card="deepseek"]'],
+  ["DeepSeek grid", "frame", "model-grid", 1433, '[data-provider-card="deepseek"] .mgrid'],
+  ["DeepSeek add model", "frame", "add-model", 1485, '[data-provider-card="deepseek"] .model-add'],
   ["OpenRouter card", "frame", "provider-card · OpenRouter", 1551, '[data-provider-card="openrouter"]'],
   ["OpenRouter empty", "text", "API key · No accounts yet", 1590, '[data-provider-card="openrouter"] .empty-accounts'],
+  ["OpenRouter note", "text", "No account connected. Add an API key to load this provider's models and enable them for Combo.", 1617, '[data-provider-card="openrouter"] .no-account-note'],
   ["nav active fill", "rect", "Dashboard fill", 172, "#dashboard-nav a[aria-current]"],
   ["nav Providers text", "text", "Providers", 184.58, "#dashboard-nav a[aria-current] .nav-label"],
   ["sidebar toggle icon", "vector", "nav-icon", 29.75, "#sidebar-toggle .nav-icon"],
@@ -212,6 +234,23 @@ try {
   console.log("STYLES", JSON.stringify(evalJs(`JSON.stringify((()=>{const q=s=>{const e=document.querySelector(s);if(!e)return null;const c=getComputedStyle(e);return {font:c.fontSize,weight:c.fontWeight,color:c.color,decoration:c.textDecorationLine,bg:c.backgroundColor,radius:c.borderRadius,text:(e.innerText||e.value||"").slice(0,80)}};return {heading:q(".chatgpt-section-label"),h1:q(".page-top h1"),checkbox:q(".oauth-provider input[type=checkbox]"),checked:q(".oauth-provider .mname"),test:q(".oauth-provider .model-test"),toggle:q("#sidebar-toggle .nav-icon"),pill:q(".oauth-provider .account-status"),card:q("[data-provider-card=chatgpt]")}})())`), null, 0));
   console.log("ROWDBG", evalJs('JSON.stringify((()=>{const r=document.querySelector(".oauth-provider .mrow");const c=getComputedStyle(r);return {grid:c.gridTemplateColumns,padding:c.padding,kids:[...r.children].map(e=>({cls:e.className,x:e.getBoundingClientRect().x,w:e.getBoundingClientRect().width,text:e.textContent.slice(0,20)}))}})())'));
   console.log("BAD ROWS", bad.length, bad.join(" | "));
+  const defects = evalJs(`JSON.stringify((()=>{
+    const rows=[...document.querySelectorAll(".provider-card .mrow")].map(r=>{const n=r.querySelector(".mname");const t=r.querySelector(".model-test");const a=n.getBoundingClientRect(),b=t.getBoundingClientRect();return {model:n.textContent.trim().split(" ")[0],overlap:+Math.max(0,a.right-b.left).toFixed(1),ellipsis:n.scrollWidth>n.clientWidth+1,nameRight:+a.right.toFixed(1),testLeft:+b.left.toFixed(1)}});
+    const chat=document.querySelector(".oauth-provider");const chatFilter=getComputedStyle(chat.querySelector(".models-tools")).display;const count=chat.querySelector(".models-count").getBoundingClientRect();const head=chat.querySelector(".models-head").getBoundingClientRect();
+    const ds=document.querySelector('[data-provider-card=deepseek]');const dsAdd=ds.querySelector(".model-add").getBoundingClientRect();const dsCard=ds.getBoundingClientRect();
+    const or=document.querySelector('[data-provider-card=openrouter]').getBoundingClientRect();
+    const nav=[...document.querySelectorAll("#dashboard-nav a")].slice(0,3).map(a=>({label:a.innerText.trim(),icon:a.querySelector(".nav-icon").getBoundingClientRect().width,pitch:0,y:a.querySelector(".nav-icon").getBoundingClientRect().y+11}));
+    return {rows,chatFilter,countInHead:Math.abs(count.y-head.y)<=2,deepSeekAddInside:dsAdd.bottom<=dsCard.bottom-8,openRouterBottom:or.bottom,settingsOnProviders:!!document.querySelector(".quota-settings"),nav};
+  })())`);
+  console.log("DEFECT CHECKS", JSON.stringify(defects));
+  if (defects.rows.some((row) => row.overlap > 0)) throw new Error("model name overlaps Test");
+  if (!defects.rows.some((row) => row.ellipsis)) throw new Error("long model name is not ellipsized");
+  if (defects.chatFilter !== "none" || !defects.countInHead) throw new Error("ChatGPT Models row still has a filter or stacked count");
+  if (!defects.deepSeekAddInside) throw new Error("DeepSeek Add model row is clipped");
+  if (defects.openRouterBottom > 1651 || defects.settingsOnProviders) throw new Error("Providers card/footer overflows design frame");
+  if (defects.nav.some((item) => item.icon !== 22)) throw new Error("sidebar nav icons are not 22px");
+  for (let i = 1; i < defects.nav.length; i++) if (Math.abs(defects.nav[i].y - defects.nav[i - 1].y - 48) > 1) throw new Error("sidebar nav pitch is not 48px");
+  if (bad.length) throw new Error(`${bad.length} geometry rows exceed 1px`);
   run(["screenshot", path.join(shotDir, "Light-1280-Expanded.png")]);
 
   const darkSpec = spec("Providers-Dark-1280-Expanded");

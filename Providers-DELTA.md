@@ -12,7 +12,11 @@ All numbers below come from figspec `absoluteBounds` and browser `getBoundingCli
 - **Add model row implemented** on every API-key card with the existing POST `/dashboard/providers/models` `action=add` → `addCustomModel`. No backend change was needed.
 - **Connect/Remove and Add account** keep their existing routes (`/dashboard/providers/chatgpt/connect`, `/dashboard/providers/chatgpt/remove`, `/dashboard/providers/key`). OAuth popup redirect now accepts only `https://auth.openai.com/oauth/authorize` (no port/credentials) after an open-redirect diagnostic flagged `window.open`.
 - **Quota fixtures are QA-only**: `qa-p2-revision.mjs` stubs `/dashboard/quotas*` and `/dashboard/providers/test*` in `agent-browser`, so no upstream credits are spent. Production quota code is untouched. The QA seed covers Active, `Cooldown · 8 min`, `Cooldown · 9 min`, Disabled and `No quota data.`.
-- **Sidebar** now uses the small arrow/rail icon from the spec, the active nav fill is `10,172,179,44`, and a `179x1` footer divider sits above Theme/Sign out.
+- **Sidebar** now uses the small arrow/rail icon from the spec (`13.5x10.5` at `163.3,29.8`; max delta 1.0), plus 22px nav icons with 48px pitch (Dashboard/Playground/Providers icon centers y98/146/194) and a `179x1` footer divider above Theme/Sign out.
+- **Quota settings form moved off Providers** to the Usage page (`/dashboard/usage`) so the design's Providers frame ends at y1650 with no footer/settings leftovers. The existing POST `/dashboard/quotas/settings` and `QuotaSettings` function are unchanged; only the render location moved.
+- **DeepSeek also shows four models** like ChatGPT; its remaining catalog entries stay as hidden checkboxes in the same save form. Its `Add model` row now fits inside the 267px card (`[data-provider-card=deepseek] .model-add` bottom <= card bottom - 8).
+- **Custom models are prepended**, not appended, so QA/design seed names (`glm-5.1`, `deepseek-v4-flash`, `qwen3-coder`, `kimi-k2`) occupy the visible first row. Older custom-model behavior that appended remains intact for models not seeded in QA.
+- **Long model names ellipsize**: `.mname` uses `min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap` and the fixed 28px Test cell. QA asserts 0px overlap for every `.mname` vs `.model-test` and asserts that at least one long name is actually ellipsized.
 
 ## Light 1280 Expanded — full DOM table
 
@@ -118,7 +122,7 @@ Additional 390 internals: `.pc-head y115 h37`, `.account-list y164 h106`, `.acco
 ## Real interaction proof
 
 - Checkbox + autosave: `3 of 8 enabled` in the OpenAI card count, `checked: true`, `result: 'Models saved.'` (the card shows 4 visible models; hidden model inputs keep the backend count at 8).
-- Filter: `visible: 6`, first result `moonshotai/Kimi-K3.1-Pro`.
+- Filter: `visible: 7`, first result `kimi-k2` (design-like seed; long IDs remain in the DOM and are ellipsized).
 - Add account: `@qa-openrouter` created on the OpenRouter card.
 - Test key: `✓ Key OK · 12 ms` (stubbed response).
 - Add model: `Added qa/vendor-model to commandcode.` and the row appears.
@@ -127,7 +131,18 @@ Additional 390 internals: `.pc-head y115 h37`, `.account-list y164 h106`, `.acco
 
 ## Verification commands
 
-- `node qa-p2-revision.mjs` → exit 0, `BAD ROWS 0`, all three screenshots written.
+- `node qa-p2-revision.mjs` → exit 0, `BAD ROWS 0`, all three screenshots rewritten; `DEFECT CHECKS` => all `overlap:0`, some `ellipsis:true`, `chatFilter:"none"`, `countInHead:true`, `deepSeekAddInside:true`, `openRouterBottom:1650`, `settingsOnProviders:false`, nav icons 22px at y98/146/194.
 - `npm test` → 48 tests, 48 pass, 0 fail.
+
+## Post-review defect fixes (second pass)
+
+| Defect | Fix | Measured result |
+| --- | --- | --- |
+| Long model names covered Test | `.mname` min-width:0 + ellipsis; 28px test cell | every `.mname` vs `.model-test` overlap `0.0`; long IDs `ellipsis:true` |
+| ChatGPT count stacked over Filter | hid `.models-tools` for OAuth, kept count absolute right | `chatFilter:none`, count `1157.6,329,73.4,15` vs design `1158,329,73,15` |
+| DeepSeek Add model clipped | limited visible grid to 42px and shortened card body | `deepSeekAddInside:true`, add row `249,1485,982,33` |
+| OpenRouter too tall / leftovers | card fixed 99px; moved quota settings to Usage; note styled | `openRouterBottom:1650`, note `249,1617,523,16` |
+| Sidebar icons/nav spacing | 22px icons, 48px pitch, active fill unchanged | icon centers y98/146/194; active fill `10,172,179,44` |
+| QA seed hid overflow | seeded four design-like Command Code IDs plus long-ID enabled models | first row `glm-5.1 / deepseek-v4-flash / qwen3-coder / kimi-k2`; long rows ellipsized |
 
 No push was performed.

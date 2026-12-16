@@ -132,7 +132,7 @@ const quotasMarkup = (db) => `<h2 class="subhead">Provider limits &amp; balances
 
 function quotaSettingsForm(db) {
   const { enabled, seconds } = quotaSettings(db);
-  return `<form class="quota-settings" method="post" action="/dashboard/quotas/settings"><input type="hidden" name="back" value="/dashboard/providers"><label><input type="checkbox" name="enabled" value="1"${enabled ? " checked" : ""}> Balance and quota checks</label><label>Refresh every <input type="number" name="interval" value="${seconds}" min="${QUOTA_MIN_SECONDS}" max="${QUOTA_MAX_SECONDS}" step="15" inputmode="numeric" aria-label="Quota refresh period in seconds"> seconds</label><button>Save</button></form><p class="quota-note" id="quota-updated">Cached for ${seconds} seconds, so page loads do not call provider APIs again.</p>`;
+  return `<form class="quota-settings" method="post" action="/dashboard/quotas/settings"><input type="hidden" name="back" value="/dashboard/usage"><label><input type="checkbox" name="enabled" value="1"${enabled ? " checked" : ""}> Balance and quota checks</label><label>Refresh every <input type="number" name="interval" value="${seconds}" min="${QUOTA_MIN_SECONDS}" max="${QUOTA_MAX_SECONDS}" step="15" inputmode="numeric" aria-label="Quota refresh period in seconds"> seconds</label><button>Save</button></form><p class="quota-note" id="quota-updated">Cached for ${seconds} seconds, so page loads do not call provider APIs again.</p>`;
 }
 
 function sendHtml(res, status, html) {
@@ -465,7 +465,8 @@ function renderProviderDetails(id, rows, quotaOn, db) {
       return min ? `Cooldown · ${min} min` : "Active";
     };
     const llmModels = (MODEL_CATALOG[id] || []).filter((entry) => (entry[4] || "llm") === "llm");
-    const shownModels = oauth ? llmModels.slice(0, 4) : llmModels;
+    const visibleLimit = oauth || id === "deepseek" ? 4 : Infinity;
+    const shownModels = llmModels.slice(0, visibleLimit);
     const modelCount = llmModels.length;
     const accountRows = matching
       .map(
@@ -485,9 +486,7 @@ function renderProviderDetails(id, rows, quotaOn, db) {
       .join("");
     const enabledCount = shownModels.filter(([model]) => enabledModels(db).has(`${id}|${model}`)).length;
     const totalModels = shownModels.length;
-    const hiddenModelInputs = oauth
-      ? llmModels.slice(4).map(([model]) => `<input type="checkbox" name="model" value="${esc(model)}" hidden${enabledModels(db).has(`${id}|${model}`) ? " checked" : ""}>`).join("")
-      : "";
+    const hiddenModelInputs = visibleLimit === Infinity ? "" : llmModels.slice(visibleLimit).map(([model]) => `<input type="checkbox" name="model" value="${esc(model)}" hidden${enabledModels(db).has(`${id}|${model}`) ? " checked" : ""}>`).join("");
     const subtitle = oauth ? `OAuth · ${matching.length} ${matching.length === 1 ? "account" : "accounts"} · ${enabledCount} of ${totalModels} models enabled` : matching.length ? `API key · ${matching.length} ${matching.length === 1 ? "account" : "accounts"} · ${enabledCount} of ${totalModels} models enabled` : "API key · No accounts yet";
     const modelsSection = keyed && (oauth || matching.length)
       ? `<form class="models-form" method="post" action="/dashboard/providers/models"><input type="hidden" name="provider" value="${id}"><div class="models-head"><b class="models-label">Models</b><b class="models-count">${enabledCount} of ${totalModels} enabled</b><div class="models-tools"><input class="model-filter" type="search" placeholder="Filter ${modelCount} models" aria-label="Filter ${modelCount} models"></div></div>${hiddenModelInputs}<div class="mgrid">${modelRows}</div></form>${oauth ? '<p class="chatgpt-risk">Uses a private ChatGPT endpoint. It may change or be blocked.</p>' : ""}${!oauth ? `<form class="model-add" method="post" action="/dashboard/providers/models"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><input name="model" required maxlength="100" placeholder="Add model by id (not in the catalog yet), e.g. vendor/model-name"><button class="primary">Add model</button></form>` : ""}`
@@ -496,7 +495,7 @@ function renderProviderDetails(id, rows, quotaOn, db) {
     const toggle = matching.length
       ? `<form method="post" action="/dashboard/providers/toggle"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="active" value="${anyActive ? "0" : "1"}"><button>${anyActive ? "Disable provider" : "Enable provider"}</button></form>`
       : "";
-    const accountsContent = matching.length ? accounts : `<p class="empty-accounts">API key · No accounts yet</p>`;
+    const accountsContent = matching.length ? accounts : `<p class="empty-accounts">API key · No accounts yet</p><p class="no-account-note">No account connected. Add an API key to load this provider's models and enable them for Combo.</p>`;
     const addForm = oauth ? "" : `<div class="account-form" hidden><form class="account-add" method="post" action="/dashboard/providers/key"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><label>Label<input name="label" required maxlength="40" placeholder="e.g. cmc2"></label><label>API key<input type="password" name="key" required placeholder="Paste key" autocomplete="new-password"></label><button class="primary">Add account</button></form></div>`;
     const bodyQuota = `${quotaOn ? `<span data-quota="${id}" class="skeleton sk-inline" aria-label="Loading quota"></span>` : `<span data-quota="${id}">off</span>`}`;
     const headerAdd = oauth ? "" : `<button class="pc-add" type="button" data-provider-add="${id}" aria-expanded="false">Add account</button>`;
@@ -504,7 +503,7 @@ function renderProviderDetails(id, rows, quotaOn, db) {
     return `<section data-provider-card="${id}" class="provider-card${oauth ? " oauth-provider" : " api-provider"}">${header}<div class="pc-body"><div class="expand-head"><small>Aliases: ${esc(PROVIDERS[id].aliases.join(", "))}</small>${toggle}</div>${accountsContent}${addForm}${modelsSection}</div></section>`;
 }
 
-export function providersPage(db, config, res, url, host) {
+export function providersPage(db, _config, res, url, host) {
   const chatgptLogin = url.searchParams.get("chatgpt_login");
   if (chatgptLogin) {
     let callback = "http://localhost:1455/auth/callback";
@@ -529,8 +528,7 @@ export function providersPage(db, config, res, url, host) {
   const body = `${pageTop("Providers", "Connect accounts and choose which models are available in Combo.")}
 
   ${chatgpt ? `<section class="providers-oauth"><h2 class="chatgpt-section-label">ChatGPT (OAuth)</h2><div class="provider-cards">${chatgpt}</div></section>` : ""}
-  <h2 class="subhead providers-heading">API-key providers</h2><div class="provider-cards">${apiProviders}</div>
-  ${quotaSettingsForm(db)}<p class="foot">Secrets stay in ${esc(config.dataDir)}. Import connections once with <code>npm run import</code>.</p>`;
+  <h2 class="subhead providers-heading">API-key providers</h2><div class="provider-cards">${apiProviders}</div>`;
   const flash = notice ? { ok: true, message: notice } : error ? { ok: false, message: error } : null;
   return sendHtml(res, 200, page("Providers", body, { current: "/dashboard/providers", host, flash }));
 }
@@ -681,7 +679,7 @@ function usagePage(db, res, host) {
   const body = `<div class="usage-page"><div class="top page-top usage-page-top"><h1>Usage</h1><p>Last 24 hours, hourly, local time</p></div>
   <div class="metrics usage-metrics" aria-label="Usage totals"><div class="metric"><small>Tokens</small><b>${compact(total("tokens"))}</b><small>input and output</small></div><div class="metric"><small>Requests</small><b>${requests}</b><small>every fallback attempt counts</small></div><div class="metric"><small>Error rate</small><b>${percent(failed, requests)}%</b><small>${failed} failed requests</small></div></div>
   <div class="charts usage-charts">${lineChart("Tokens over time", buckets.map((b) => b.tokens), labels, "")}${lineChart("Requests over time", buckets.map((b) => b.requests), labels, "")}<figure class="chart"><figcaption><h2>Requests by provider</h2></figcaption><ol class="provider-bars">${bars}</ol></figure>${lineChart("Error rate over time", errorRates, labels, "%")}</div>
-  ${quotasMarkup(db)}
+  ${quotasMarkup(db)}${quotaSettingsForm(db)}
   <section class="usage-section"><div class="usage-table" role="table" aria-label="Usage by provider and model"><h2 class="usage-section-title">Provider and model</h2><div class="row labels" role="row"><span role="columnheader">Provider / model</span><span role="columnheader">Requests</span><span role="columnheader">Tokens</span><span role="columnheader">Errors</span></div>${groupRows || `<p class="empty">No requests in the last 24 hours.</p>`}</div></section>
   <section class="usage-section"><div class="panel usage-recent"><h2 class="usage-section-title">Recent requests</h2><p class="usage-recent-note">Last 50. Select a row for endpoint, duration, date and error message.</p>${recent || `<p class="empty">No requests yet.</p>`}</div></section></div>`;
   return sendHtml(res, 200, page("Usage", body, { current: "/dashboard/usage", host }));

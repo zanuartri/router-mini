@@ -101,7 +101,7 @@ export function loadCustomModels(db) {
   for (const [provider, list] of Object.entries(customModels(db))) {
     const catalog = MODEL_CATALOG[provider];
     if (!catalog) continue;
-    for (const [id, label] of list) if (!catalog.some((entry) => entry[0] === id)) catalog.push([id, label || id, 200000, 64000]);
+    for (const [id, label] of [...list].reverse()) if (!catalog.some((entry) => entry[0] === id)) catalog.unshift([id, label || id, 200000, 64000]);
   }
 }
 

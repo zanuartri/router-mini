@@ -431,9 +431,9 @@ function dashboardPage(db, events, res, host) {
   const body = `<div class="dashboard-grid">
   <section class="mapbox" aria-labelledby="route-title"><div class="map-head"><h2 id="route-title">Route map</h2><small>API key → Router → Provider</small></div>
   <div class="graph" id="graph" role="group" aria-label="Live routes from clients through router-mini to providers">
-  <div class="lane client-lane"><small>API keys</small><div>${clients}</div></div>
-  <div class="lane router-lane"><small>Router</small>${journeyNode("router", "router-mini", "", " hub")}</div>
-  <div class="lane provider-lane"><small>Providers</small><div>${providers}</div></div>
+  <div class="lane client-lane"><div>${clients}</div></div>
+  <div class="lane router-lane">${journeyNode("router", "router-mini", "", " hub")}</div>
+  <div class="lane provider-lane"><div>${providers}</div></div>
   </div>
   <div class="map-foot"><p class="route-summary"><output id="route-state" aria-live="polite">Waiting for requests</output> <span id="route-detail"></span></p><small class="mono" id="route-id"></small></div></section>
   <section class="activity" aria-labelledby="activity-title"><div class="section-head"><h2 id="activity-title">Recent activity</h2><a href="/dashboard/usage">Usage <span aria-hidden="true">↗</span></a></div><ol id="activity">${activity}</ol>${activity ? "" : `<p id="activity-empty" class="empty-copy">No requests yet.</p>`}</section>

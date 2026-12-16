@@ -175,7 +175,8 @@ async function chatgptQuota(config, row, db) {
     if (!window || rawPercent == null) continue;
     const used = Math.max(0, Math.min(100, num(rawPercent)));
     let resetAt = resetTime(window.reset_at);
-    if (!resetAt && Number.isFinite(Number(window.reset_after_seconds))) resetAt = new Date(Date.now() + Number(window.reset_after_seconds) * 1000).toISOString();
+    const resetSeconds = window.reset_after_seconds ?? window.resets_in_seconds;
+    if (!resetAt && resetSeconds != null && Number.isFinite(Number(resetSeconds))) resetAt = new Date(Date.now() + Number(resetSeconds) * 1000).toISOString();
     quotas.push({ name, used, total: 100, remaining: 100 - used, percent: true, resetAt });
   }
   if (!quotas.length) return { provider: "chatgpt", ok: false, plan: json.plan_type || row.data?.plan || "ChatGPT", message: "ChatGPT usage response contains no quota data; endpoint may have changed." };

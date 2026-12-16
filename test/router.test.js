@@ -114,7 +114,7 @@ before(async () => {
     if (req.url === "/wham/usage") {
       if (req.headers.authorization === "Bearer quota-401") return json(res, 401, {});
       if (req.headers.authorization === "Bearer quota-500") return json(res, 500, {});
-      return json(res, 200, req.headers.authorization === "Bearer quota-one" ? { plan_type: "plus", rate_limit: { primary_window: { used_percent: 27, reset_after_seconds: 120 } } } : { plan_type: "plus", rate_limit: { primary_window: { used_percent: 27, reset_at: "2030-01-01T00:00:00Z" }, secondary_window: { used_percent: 83, reset_after_seconds: 3600 } } });
+      return json(res, 200, req.headers.authorization === "Bearer quota-one" ? { plan_type: "plus", rate_limit: { primary_window: { used_percent: 27, reset_after_seconds: 120 } } } : req.headers.authorization === "Bearer quota-resets-in" ? { plan_type: "plus", rate_limit: { primary_window: { used_percent: 59, resets_in_seconds: 120 } } } : { plan_type: "plus", rate_limit: { primary_window: { used_percent: 27, reset_at: "2030-01-01T00:00:00Z" }, secondary_window: { used_percent: 83, reset_after_seconds: 3600 } } });
     }
     return json(res, 404, { error: { message: "unknown fake route" } });
   });
@@ -1024,6 +1024,9 @@ test("ChatGPT usage parses both windows, a single window, null percent, and HTTP
   const one = await run("quota-one", "quota-one");
   assert.deepEqual(one.quotas.map((q) => q.name), ["Session (5h)"]);
   assert.ok(one.quotas[0].resetAt);
+  const resetsIn = await run("quota-resets-in", "quota-resets-in");
+  assert.equal(resetsIn.quotas[0].used, 59);
+  assert.ok(resetsIn.quotas[0].resetAt);
   const unauthorized = await run("quota-401", "quota-401");
   assert.match(unauthorized.message, /Reconnect/);
   const failed = await run("quota-500", "quota-500");

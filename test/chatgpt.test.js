@@ -306,7 +306,7 @@ test("Connect uses PKCE and state, stores no plaintext token, and renders the co
   const page = await call("/dashboard/providers", { headers: { Cookie: cookie } });
   assert.match(page.text, /Connect ChatGPT/);
   assert.match(page.text, /cg-one/);
-  assert.match(page.text, /class="chatgpt-section-label">ChatGPT</);
+  assert.match(page.text, /class="chatgpt-section-label">ChatGPT \(OAuth\)<\/h2>/);
   assert.match(page.text, /class="chatgpt-risk">Uses a private ChatGPT endpoint\. It may change or be blocked\./);
   assert.match(page.text, /name="label" required maxlength="40" placeholder="e.g. luna-main"><button class="primary">Connect ChatGPT/);
   assert.doesNotMatch(page.text, /class="quota-cell">OAuth/);

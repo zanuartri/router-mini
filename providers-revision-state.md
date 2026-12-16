@@ -1,0 +1,28 @@
+# Providers P2 revision handoff
+
+## Current task
+Owner revision (m00348) requests complete Providers match to local FigCraft JSON: full Light 1280 Expanded numeric DOM table with ≤1px deltas; Dark 1280/390 DOM values plus one screenshot each; real agent-browser clicks for Add account, ChatGPT Connect/Remove, model checkbox/save, Add model, Filter, Test key; `npm test` green; local commit, no push. Fix heading text/13px bold and spacing, Models row only title+Filter without dropping backend behavior, API custom model row, 2 OAuth test accounts, lower model IDs, checkbox black/white, Test no underline, account status/quota states and action sizes, empty OpenRouter, sidebar icon/footer. No touch port20129; QA dynamic isolated port/temp data, `ROUTER_MINI_CHATGPT_OPEN_BROWSER=0`; no subagents.
+
+## Repo/constraints
+`C:/Users/zen/orca/workspaces/router-mini-live/snailfish`, branch `ui/revamp-final`, no AGENTS.md. Preserve pre-existing untracked `qa-p1v.mjs`, `qa-p1v2.mjs`, `qa-p2v.mjs`. Previous commit `fb80ac7eb0b480aa78f369d55e29a0d1e72cd6b5` is initial responsive fix only.
+
+## Design references / exact anchors
+Specs in `C:/Users/zen/Desktop/workspace/design/router-mini/figspec/`: Providers Light/Dark 1280 Expanded/Collapsed, Light/Dark390 Collapsed, ChatGPT OAuth. Light1280 Expanded: content x232,w1016. ChatGPT heading x232,y65,w106,h17,13 Bold; card x232,y98,w1016,h343,r10,#FFF/#C4C4BE,inset17. OAuth account rows x249,y164 and217,982×53; Models x249,y328,w982,h69; `2 of 4 enabled`; `gpt-6-luna` x284,y364,w61,h16,12 Bold. API heading x232,y457,w110,h17,13 Bold; Command Code card x232,y490,w1016,h397; API rows48px. Test key x1104,y573,w41,h15; Remove x1179,y573,w41,h15 red; cooldown pill x362,y621,w91,h15; No quota x476,y668.5,w80,h16; example `USD 12.40 left · Resets Dec 17, 09:00`; filter x991,y712,w240,h29. Other cards: OpenCodeGo x232,y903,h349; DeepSeek x232,y1268,h267; OpenRouter x232,y1551,h99. Dark card #222/#50504E. 390 content x78,w296; cards y98/h518, y665/h868, y1549/h761, y2326/h460, y2802/h131. OAuth spec: connect redirects OpenAI, result flash, no waiting screen.
+
+## Uncommitted state at last inspection
+Modified: `qa-providers.mjs`, `src/dashboard.js`, `src/ui/app.css`, `src/ui/app.js`, `test/chatgpt.test.js`; no commit. `npm test` passed48/48 after header assertion but before latest quota change.
+- `src/dashboard.js`: heading ChatGPT (OAuth), API account labels preserve @, model display lower-case IDs, Models row only Models+Filter, removed Save button and old test-account selector, API-only custom model field+Add model, inactive API quota result mapped Disabled. Existing `src/providerAdmin.js` back-end supports `setProviderEnabledModels(db,provider,models)`, `addCustomModel(db,provider,id,label)`, and routes POST `/dashboard/providers/models` save/add.
+- `src/ui/app.js`: checkbox autosave debounced180ms and serial Promise chain POSTs full FormData. Still lacks response/status feedback and rollback; model Test previously used `[data-test-account]`, removed from UI, so preserving account-scoped tests is necessary (e.g. account-level model Test actions) or state explicit limitation. Do not drop backend feature silently.
+- `src/ui/app.css`: section margin16, 13px heading; API 13px; checkbox accent-color #191919; Test no underline; add-model grid/black button. Duplicate later `.chatgpt-section-label{font-size:14px...}` overrides earlier 13px—must fix duplicate. OAuth `.account-add` remains `display:flex` in duplicated declarations; needs layout correction. File CSS largely minified at line212; use read-before-edit/unique anchor.
+- `test/chatgpt.test.js` assertion updated to ChatGPT (OAuth).
+- `qa-providers.mjs`: dynamic port/temp DB fixture seeds 2 ChatGPT OAuth, 3 Command Code, 2 OpenCodeGo, 1 DeepSeek, no OpenRouter; dummy API keys `qa`; little enabled model data. Measures responsive widths and Add toggle succeeds. It still clicks removed `.oauth-provider .select-trigger` and aborts before delete/dark captures. Exact error: `Error: Command failed: C:/nvm4w/nodejs/node_modules/agent-browser/bin/agent-browser-win32-x64.exe --session providers-8200 click .oauth-provider .select-trigger`. Fix stale click selector before rerunning. No Dark screenshots yet. Last WIP measurements: 1280 OAuth card y104.3,h418.8 vs design y98,h343; API first card y565.9,h610.8. 390 content x78,w296/no doc overflow, scrollHeight3744. Not final.
+
+## Backend/test limitations
+`src/usage.js` quota fetch calls real upstream; dummy keys fail. Need local mocked upstream/config to seed deterministic USD balance/reset/no-quota/cooldown/disabled variants; don’t use real credits. UI `loadQuotas()` formats quota strings; dashboard `quotas()` returns fallback `No quota data.`. Test key invokes `/dashboard/providers/test`; avoid live account credentials.
+
+## Remaining work
+1. Fix stale QA click test and preserve model-test account targeting outside Models row; add autosave result feedback/error checks.
+2. Fix duplicate heading CSS, OAuth add row, match element coordinates/dimensions against JSON and action button widths.
+3. Isolated mock upstream for quota status fixture, seed exact OAuth work/personal and API states. Real-click every requested control.
+4. Capture Light1280 full numeric delta table, Dark1280/Dark390 DOM plus exactly one screenshot each; update `Providers-DELTA.md` with design/live deltas, autosave decision, test-account control relocation, backend gaps.
+5. Rerun QA + npm test, review diff, commit locally without push. Don’t claim completion absent evidence.

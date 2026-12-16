@@ -85,6 +85,29 @@ document.addEventListener("DOMContentLoaded", () => {
   const $ = (selector) => document.querySelector(selector);
   applyTheme(document.documentElement.dataset.theme);
   initSelects();
+  let modelSaveTimer;
+  let modelSaveRequest = Promise.resolve();
+  document.addEventListener("change", (event) => {
+    const checkbox = event.target.closest(".models-form input[name=\"model\"]");
+    if (!checkbox) return;
+    clearTimeout(modelSaveTimer);
+    modelSaveTimer = setTimeout(() => {
+      const form = checkbox.form;
+      const values = new FormData(form);
+      modelSaveRequest = modelSaveRequest
+        .then(() => fetch(form.action, { method: "POST", body: values }))
+        .then((response) => { if (!response.ok) throw new Error(String(response.status)); })
+        .then(() => {
+          const count = form.querySelector(".models-count");
+          if (count) {
+            const boxes = [...form.querySelectorAll('input[name="model"]')];
+            count.textContent = `${boxes.filter((box) => box.checked).length} of ${boxes.length} enabled`;
+          }
+          $("#result").textContent = "Models saved.";
+        })
+        .catch(() => { $("#result").textContent = "Could not save models."; });
+    }, 180);
+  });
   document.addEventListener("input", (event) => {
     const filter = event.target.closest(".model-filter");
     if (!filter) return;
@@ -93,6 +116,13 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   document.addEventListener("click", (event) => {
+    const accountRow = event.target.closest(".account-row[data-test-account]");
+    if (accountRow) {
+      const card = accountRow.closest(".provider-card");
+      card.dataset.testAccount = accountRow.dataset.testAccount;
+      card.querySelectorAll(".account-row[data-test-account]").forEach((row) => row.setAttribute("aria-pressed", String(row === accountRow)));
+      $("#result").textContent = `Model tests use @${accountRow.dataset.testAccount}.`;
+    }
     const target = event.target.closest("button");
     if (!target) return;
     if (target.matches(".theme-launch[aria-haspopup]")) $("#themes").showModal();
@@ -129,13 +159,15 @@ document.addEventListener("DOMContentLoaded", () => {
     const form = event.target;
     if (form.matches("form[data-chatgpt-connect]")) {
       event.preventDefault();
-      // Open blank synchronously; only trusted() below may navigate it to the auth origin.
-      const popup = window.open("", "router-mini-chatgpt-login");
+      // Open a blank popup synchronously; redirect only to the trusted auth origin below.
+      const popup = window.open("/dashboard/providers", "router-mini-chatgpt-login");
       const label = new FormData(form).get("label") || "chatgpt";
       const trusted = (value) => {
         try {
-          const url = new URL(value, window.location.href);
-          return url.origin === "https://auth.openai.com" && url.pathname === "/oauth/authorize" ? url.toString() : null;
+          if (typeof value !== "string" || !value.startsWith("https://")) return null;
+          const url = new URL(value);
+          if (url.protocol !== "https:" || url.hostname !== "auth.openai.com" || url.port || url.username || url.password) return null;
+          return url.pathname === "/oauth/authorize" ? url.toString() : null;
         } catch {
           return null;
         }
@@ -195,7 +227,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.querySelectorAll(".route-picker").forEach(routePicker);
   document.addEventListener("click", testClick);
-  if ($(".quota-grid")) {
+  if ($(".quota-grid") || $("[data-account-quota],[data-quota]")) {
     loadQuotas(false);
     $("#check-quota")?.addEventListener("click", () => loadQuotas(true));
   }
@@ -297,8 +329,9 @@ async function testClick(event) {
   const out = button.parentElement.querySelector(".test-out");
   const params = new URLSearchParams({ kind: button.dataset.test, provider: button.dataset.provider });
   if (button.dataset.model) params.set("model", button.dataset.model);
-  const pick = button.closest(".provider-card, .expand")?.querySelector("[data-test-account]");
-  const account = button.dataset.account ?? pick?.value;
+  const card = button.closest(".provider-card, .expand");
+  const pick = card?.querySelector('[data-test-account][aria-pressed="true"]') || card?.querySelector("[data-test-account]");
+  const account = button.dataset.account ?? card?.dataset.testAccount ?? pick?.dataset.testAccount;
   if (account) params.set("account", account);
   button.disabled = true;
   out.textContent = "Testing…";
@@ -317,7 +350,8 @@ async function testClick(event) {
 
 function quotaText(q) {
   const n = (v) => Number(v).toLocaleString("en-US", { maximumFractionDigits: 2 });
-  if (q.isBalance) return q.currency ? `${q.currency} ${n(q.remaining)} left` : `${n(q.remaining)} credits left`;
+  const money = (v) => Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (q.isBalance) return q.currency ? `${q.currency} ${money(q.remaining)} left` : `${n(q.remaining)} credits left`;
   if (q.percent) return `${n(q.used)}% used`;
   return `${n(q.used)} / ${n(q.total)} used`;
 }

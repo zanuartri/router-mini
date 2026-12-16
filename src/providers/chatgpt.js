@@ -572,7 +572,7 @@ export async function relayChatGPTStream(response, res, model, onUsage, onDone) 
     { finish_reason: state.tools.length ? "tool_calls" : "stop", model },
     state.usage ? { prompt_tokens: state.usage.prompt_tokens, completion_tokens: state.usage.completion_tokens, total_tokens: state.usage.total_tokens } : undefined,
   );
+  onDone?.();
   res.write("data: [DONE]\n\n");
   res.end();
-  onDone?.();
 }

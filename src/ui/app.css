@@ -234,3 +234,4 @@ nav a,.theme-control button,.theme-control a{min-height:44px;padding:0 8px;gap:7
 .journey-node[data-state=ok]:not(.hub) small,.journey-node[data-state=limited]:not(.hub) small,.journey-node[data-state=failed]:not(.hub) small{font-weight:700}
 #route-state.good,.activity li>span.good{color:var(--rm-ok)}#route-state.warning{color:var(--rm-limit)}#route-state.error,.activity li>span.error{color:var(--rm-bad)}
 .journey-node.conn[data-state=""]:not(.hub) b::before,.journey-node.conn:not([data-state]):not(.hub) b::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--rm-ok);margin-right:6px;vertical-align:middle}
+.playground textarea:focus-visible{outline:0;border-color:var(--ink)}

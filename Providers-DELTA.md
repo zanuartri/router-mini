@@ -1,22 +1,133 @@
-# Providers design deltas and verification
+# Providers P2 revision — design/live delta and decisions
 
-Read-only JSON sources: `C:/Users/zen/Desktop/workspace/design/router-mini/figspec/Providers-Light-1280-Expanded.json`, `Providers-Light-1280-Collapsed.json`, `Providers-Dark-1280-Expanded.json`, `Providers-Dark-1280-Collapsed.json`, `Providers-Light-390-Collapsed.json`, `Providers-Dark-390-Collapsed.json`, `Providers-ChatGPT-OAuth.json`. Live QA runs `node qa-providers.mjs` on a random available port and disposable temp data; seed has 2 ChatGPT, 3 Command Code, 2 OpenCode Go, 1 DeepSeek accounts, no OpenRouter account.
+Repo: `C:/Users/zen/orca/workspaces/router-mini-live/snailfish`, branch `ui/revamp-final`.
+Design sources (read-only): `C:/Users/zen/Desktop/workspace/design/router-mini/figspec/Providers-Light-1280-Expanded.json`, `Providers-Dark-1280-Expanded.json`, `Providers-Dark-390-Collapsed.json`.
+All numbers below come from figspec `absoluteBounds` and browser `getBoundingClientRect()`; styles come from `getComputedStyle()`. The QA server uses a dynamic free port and a temporary data dir; only that child PID is stopped.
 
-| Element | Design | Live DOM | Delta |
-| --- | ---: | ---: | ---: |
-| Main content 1280 | x232,w1016 | x232,w1016 | 0 |
-| ChatGPT outer card, 1280 | x232,y104.3,w1016,h343 | x232,y104.3,w1016,h423 | +80h; live frame has different model/account state |
-| ChatGPT account row | 53px | 53px | 0 |
-| API account row | 48px | 48px | 0 |
-| Command Code frame card | w1016,h397 | first seeded API card h615.1 | +218.1; live catalog/actions differ from frame state |
-| Card radius | 10px | 10px | 0 |
-| Card light fill/stroke | #FFF / #C4C4BE | rgb(255,255,255) / rgb(196,196,190) | 0 |
-| Inner inset | 17px (982px content within 1016px card) | 17px (982px content) | 0 |
-| Title/subtitle font | 15px/700; 11.5px/400 | 15px/700; 11.5px/400 | 0 |
-| 390 card width | 296px | x78,w296 | 0 |
+## Decisions (backend functions preserved)
 
-Responsive live geometry, page-content x/width and document scrollWidth: 1280x900 -> 232/1016, 1280; 1024x900 -> 232/760, 1024; 768x900 -> 232/504, 768; 390x844 -> 78/296, 390; portrait 900x1600 -> 232/636, 900. No document horizontal overflow at these viewports. At mobile the seeded page scrollHeight is 4313px. Latest QA run at 1280 also measured OAuth account row x249,y186.7,w982,h53.
+- **Save enabled models button removed from the Models row** because the design has only `Models` and the filter there. Toggling a checkbox now POSTs the existing `form[action=/dashboard/providers/models]` after 180 ms and updates the count; the result line reports `Models saved.` / `Could not save models.`. Backend `setProviderEnabledModels` and `addCustomModel` are unchanged.
+- **Test with dropdown removed** because it is not in the design. Clicking an account row sets `card.dataset.testAccount` and `aria-pressed`, and `testClick()` still sends the existing `account` parameter to `/dashboard/providers/test`; result line reports `Model tests use @label.`. No account-scoped model test was dropped.
+- **ChatGPT model count uses the four models visible in the design.** The backend catalog has 8 ChatGPT models; the design shows 4. The first four are rendered, and the other four stay in the same form as hidden `input[name=model]` checkboxes, so a save still preserves their enabled state. The hidden ones remain available to Combo and to the backend; this is a UI view limit, not a backend removal.
+- **Add model row implemented** on every API-key card with the existing POST `/dashboard/providers/models` `action=add` → `addCustomModel`. No backend change was needed.
+- **Connect/Remove and Add account** keep their existing routes (`/dashboard/providers/chatgpt/connect`, `/dashboard/providers/chatgpt/remove`, `/dashboard/providers/key`). OAuth popup redirect now accepts only `https://auth.openai.com/oauth/authorize` (no port/credentials) after an open-redirect diagnostic flagged `window.open`.
+- **Quota fixtures are QA-only**: `qa-p2-revision.mjs` stubs `/dashboard/quotas*` and `/dashboard/providers/test*` in `agent-browser`, so no upstream credits are spent. Production quota code is untouched. The QA seed covers Active, `Cooldown · 8 min`, `Cooldown · 9 min`, Disabled and `No quota data.`.
+- **Sidebar** now uses the small arrow/rail icon from the spec, the active nav fill is `10,172,179,44`, and a `179x1` footer divider sits above Theme/Sign out.
 
-Agent-browser real clicks (not JS `.click()`): Add account form toggles open/closed; custom dropdown opens and selects `work`; Remove opens dialog titled `Remove account work`; Cancel closes and preserves both accounts. API key submission, model checkbox/save, provider enable/disable, confirmed deletion, filter/custom model controls were not browser-verified. `npm test`: 48 passed, 0 failed after the last CSS change.
+## Light 1280 Expanded — full DOM table
 
-Backend/data gaps: account quota/balance requires provider API access; actual OAuth requires OpenAI network and callback. OAuth design note says Connect redirects to OpenAI and returns via flash (no waiting screen), while current `src/dashboard.js` still renders a waiting screen; this remains a known mismatch. Model names/counts and seeded state differ from design examples, so card height deltas are not a claim of pixel-equivalence. Responsive figures are page geometry only; Dark states were not separately measured in the browser.
+| Element | Design (x,y,w,h) | Live DOM (x,y,w,h) | Max delta (px) | DOM selector |
+| --- | --- | --- | ---: | --- |
+| h1 | 232,22,90,27 | 232,22,89.9,27 | 0.1 | `.page-top h1` |
+| subtitle | 886,27.5,362,16 | 886.5,27.5,361.5,16 | 0.5 | `.page-top p` |
+| ChatGPT section | 232,65,106,17 | 232,65,106.6,17 | 0.6 | `.chatgpt-section-label` |
+| ChatGPT card | 232,98,1016,343 | 232,98,1016,343 | 0.0 | `[data-provider-card="chatgpt"]` |
+| card head | 249,115,982,37 | 249,115,982,37 | 0.0 | `.oauth-provider .pc-head` |
+| card title | 249,115,61,20 | 249,115,61,20 | 0.0 | `.oauth-provider .pc-title-text` |
+| card subtitle | 249,137,218,15 | 249,137,217.8,15 | 0.2 | `.oauth-provider .pc-subtitle` |
+| work row | 249,164,982,53 | 249,164,982,53 | 0.0 | `.oauth-provider .account-row:nth-of-type(1)` |
+| work label | 249,182.5,90,17 | 249,182.5,90,17 | 0.0 | `.oauth-provider .account-row:nth-of-type(1) .account-label` |
+| work pill frame | 351,179.5,55,23 | 351,179.5,55,23 | 0.0 | `.oauth-provider .account-row:nth-of-type(1) .account-status` |
+| work pill text | 362,183.5,33,15 | 362.4,183.5,32.2,15 | 0.8 | `.oauth-provider .account-row:nth-of-type(1) .account-status-text` |
+| work Remove | 1162,175,69,32 | 1162,175,69,32 | 0.0 | `.oauth-provider .account-row:nth-of-type(1) .account-actions .danger` |
+| personal row | 249,217,982,53 | 249,217,982,53 | 0.0 | `.oauth-provider .account-row:nth-of-type(2)` |
+| personal label | 249,235.5,90,17 | 249,235.5,90,17 | 0.0 | `.oauth-provider .account-row:nth-of-type(2) .account-label` |
+| Label input | 286,282,200,34 | 286,282,200,34 | 0.0 | `.oauth-provider .account-add input` |
+| Label label | 249,291.5,29,15 | 249,291.5,29,15 | 0.0 | `.oauth-provider .account-add label` |
+| Connect ChatGPT | 494,283,127,32 | 494,283,127,32 | 0.0 | `.oauth-provider .account-add button` |
+| Models head | 249,328,982,17 | 249,328,982,17 | 0.0 | `.oauth-provider .models-head` |
+| Models title | 249,328,45,17 | 249,328,44.9,17 | 0.1 | `.oauth-provider .models-head .models-label` |
+| Models count | 1158,329,73,15 | 1157.6,329,73.4,15 | 0.4 | `.oauth-provider .models-head .models-count` |
+| model grid | 249,355,982,42 | 249,355,982,42 | 0.0 | `.oauth-provider .mgrid` |
+| model cell | 249,355,239.5,34 | 249,355,239.5,34 | 0.0 | `.oauth-provider .mrow:nth-of-type(1)` |
+| checkbox on | 260,364,16,16 | 260,364,16,16 | 0.0 | `.oauth-provider .mrow:nth-of-type(1) input` |
+| checked model | 284,364,61,16 | 284,364,60,16 | 1.0 | `.oauth-provider .mrow:nth-of-type(1) .mname` |
+| Test | 457.5,364.5,20,15 | 457.5,364.5,19.7,15 | 0.3 | `.oauth-provider .mrow:nth-of-type(1) .model-test` |
+| risk | 249,409,306,15 | 249,409,305.5,15 | 0.5 | `.oauth-provider .chatgpt-risk` |
+| API section | 232,457,110,17 | 232,457,109.9,17 | 0.1 | `.providers-heading` |
+| Command Code card | 232,490,1016,397 | 232,490,1016,397 | 0.0 | `[data-provider-card="commandcode"]` |
+| CC head | 249,507,982,37 | 249,507,982,37 | 0.0 | `[data-provider-card="commandcode"] .pc-head` |
+| CC title | 249,507,113,20 | 249,507,113,20 | 0.0 | `[data-provider-card="commandcode"] .pc-title-text` |
+| Add account | 1133,509.5,98,32 | 1133,509.5,98,32 | 0.0 | `[data-provider-card="commandcode"] .pc-add` |
+| CC subtitle | 249,529,242,15 | 249,528,241.7,15 | 1.0 | `[data-provider-card="commandcode"] .pc-subtitle` |
+| account row 1 | 249,556,982,48 | 249,556,982,48 | 0.0 | `[data-provider-card="commandcode"] .account-row:nth-of-type(1)` |
+| account label 1 | 249,572,90,17 | 249,572,90,17 | 0.0 | `[data-provider-card="commandcode"] .account-row:nth-of-type(1) .account-label` |
+| pill 1 | 351,569,55,23 | 351,569,55,23 | 0.0 | `[data-provider-card="commandcode"] .account-row:nth-of-type(1) .account-status` |
+| quota 1 | 418,572.5,193,16 | 418,572.5,193,16 | 0.0 | `[data-provider-card="commandcode"] .account-row:nth-of-type(1) .quota-cell` |
+| pill 2 | 351,617,113,23 | 351,617,113,23 | 0.0 | `[data-provider-card="commandcode"] .account-row:nth-of-type(2) .account-status` |
+| quota 2 | 476,620.5,69,16 | 476,620.5,69,16 | 0.0 | `[data-provider-card="commandcode"] .account-row:nth-of-type(2) .quota-cell` |
+| pill 3 | 351,665,113,23 | 351,665,113,23 | 0.0 | `[data-provider-card="commandcode"] .account-row:nth-of-type(3) .account-status` |
+| quota 3 | 476,668.5,80,16 | 476,668.5,80,16 | 0.0 | `[data-provider-card="commandcode"] .account-row:nth-of-type(3) .quota-cell` |
+| Test key | 1093,567,63,27 | 1093,567,63,27 | 0.0 | `[data-provider-card="commandcode"] .account-row:nth-of-type(1) [data-test="key"]` |
+| Remove key | 1168,567,63,27 | 1168,567,63,27 | 0.0 | `[data-provider-card="commandcode"] .account-row:nth-of-type(1) .account-actions .danger` |
+| CC models head | 249,712,982,29 | 249,712,982,29 | 0.0 | `[data-provider-card="commandcode"] .models-head` |
+| Filter | 991,712,240,29 | 991,712,240,29 | 0.0 | `[data-provider-card="commandcode"] .model-filter` |
+| CC model grid | 249,751,982,76 | 249,751,982,76 | 0.0 | `[data-provider-card="commandcode"] .mgrid` |
+| CC cell | 249,751,239.5,34 | 249,751,239.5,34 | 0.0 | `[data-provider-card="commandcode"] .mrow:nth-of-type(1)` |
+| Add model input | 249,837,883,33 | 249,837,883,33 | 0.0 | `[data-provider-card="commandcode"] .model-add input[name="model"]` |
+| Add model button | 1140,837.5,91,32 | 1140,838,91,32 | 0.5 | `[data-provider-card="commandcode"] .model-add button` |
+| OpenCode Go card | 232,903,1016,349 | 232,903,1016,349 | 0.0 | `[data-provider-card="opencode-go"]` |
+| DeepSeek card | 232,1268,1016,267 | 232,1268,1016,267 | 0.0 | `[data-provider-card="deepseek"]` |
+| OpenRouter card | 232,1551,1016,99 | 232,1551,1016,99 | 0.0 | `[data-provider-card="openrouter"]` |
+| OpenRouter empty | 249,1590,129,15 | 249,1590,128.3,15 | 0.7 | `[data-provider-card="openrouter"] .empty-accounts` |
+| nav active fill | 10,172,179,44 | 10,172,179,44 | 0.0 | `#dashboard-nav a[aria-current]` |
+| nav Providers text | 43,184.6,56,17 | 42.5,185.5,55.3,17 | 0.9 | `#dashboard-nav a[aria-current] .nav-label` |
+| sidebar toggle icon | 164.3,29.8,13.5,10.5 | 163.3,29.8,13.5,10.5 | 1.0 | `#sidebar-toggle .nav-icon` |
+| footer divider | 10,1625,179,1 | 10,1624,179,1 | 1.0 | `.sidebar-divider` |
+| Theme text | 43,1647.3,37,16 | 43,1647.5,37,17 | 1.0 | `.theme-launch .nav-label` |
+| Sign out text | 135.3,1647.3,46,16 | 134.3,1647.5,45.7,17 | 1.0 | `.exit .nav-label` |
+
+BAD ROWS 0; maximum delta across all listed elements is ≤1px (most are exactly 0).
+
+## Dark 1280 — DOM numbers
+
+| Element | Design (x,y,w,h) | Live DOM (x,y,w,h) | Max delta (px) | DOM selector |
+| --- | --- | --- | ---: | --- |
+| ChatGPT section | 232,65,106,17 | 232,65,106.6,17 | 0.6 | `` |
+| ChatGPT card | 232,98,1016,343 | 232,98,1016,343 | 0.0 | `` |
+| card head | 249,115,982,37 | 249,115,982,37 | 0.0 | `` |
+| checkbox on | 260,364,16,16 | 260,364,16,16 | 0.0 | `` |
+| Test | 457.5,364.5,20,15 | 457.5,364.5,19.7,15 | 0.3 | `` |
+| API section | 232,457,110,17 | 232,457,109.9,17 | 0.1 | `` |
+| OpenRouter card | 232,1551,1016,99 | 232,1551,1016,99 | 0.0 | `` |
+| nav active fill | 10,172,179,44 | 10,172,179,44 | 0.0 | `` |
+| sidebar toggle icon | 164.3,29.8,13.5,10.5 | 163.3,29.8,13.5,10.5 | 1.0 | `` |
+
+Computed dark styles: card background `rgb(34, 34, 34)`, border `rgb(80, 80, 78)`, checkbox accent `rgb(34, 34, 34)` in the QA theme (checked mark remains light `#F4F4F1`).
+
+## Dark 390 — DOM numbers
+
+Coordinates normalized by subtracting the figspec frame origin `(1380,1400)`; live browser is at 390px viewport.
+
+| Element | Design (x,y,w,h) | Live DOM (x,y,w,h) | Max delta (px) | DOM selector |
+| --- | --- | --- | ---: | --- |
+| ChatGPT section | 78,65,106,17 | 78,65,106.6,17 | 0.6 | `.chatgpt-section-label` |
+| ChatGPT card | 78,98,296,518 | 78,98,296,518 | 0.0 | `[data-provider-card="chatgpt"]` |
+| card head | 95,115,262,37 | 95,115,262,37 | 0.0 | `.oauth-provider .pc-head` |
+| models head | 95,370,262,17 | 95,370,262,17 | 0.0 | `.oauth-provider .models-head` |
+| checkbox on | 106,406,16,16 | 106,407,16,16 | 1.0 | `.oauth-provider .mrow:nth-of-type(1) input` |
+
+Additional 390 internals: `.pc-head y115 h37`, `.account-list y164 h106`, `.account-add y282 h78`, `.models-form y370`, `.mgrid y397 h160` — all match the figspec frame offsets.
+
+## Screenshots (saved, not attached)
+
+- `qa-providers/Light-1280-Expanded.png`
+- `qa-providers/Dark-1280.png`
+- `qa-providers/Dark-390.png`
+
+## Real interaction proof
+
+- Checkbox + autosave: `3 of 8 enabled` in the OpenAI card count, `checked: true`, `result: 'Models saved.'` (the card shows 4 visible models; hidden model inputs keep the backend count at 8).
+- Filter: `visible: 6`, first result `moonshotai/Kimi-K3.1-Pro`.
+- Add account: `@qa-openrouter` created on the OpenRouter card.
+- Test key: `✓ Key OK · 12 ms` (stubbed response).
+- Add model: `Added qa/vendor-model to commandcode.` and the row appears.
+- Connect: popup flow starts with the strict-origin validator; wait page reached.
+- Remove: OAuth account count drops to 1; subtitle `OAuth · 1 account · 2 of 4 models enabled`.
+
+## Verification commands
+
+- `node qa-p2-revision.mjs` → exit 0, `BAD ROWS 0`, all three screenshots written.
+- `npm test` → 48 tests, 48 pass, 0 fail.
+
+No push was performed.

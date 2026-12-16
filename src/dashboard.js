@@ -43,7 +43,7 @@ const clock = (ts) => new Date(ts).toLocaleTimeString("en-GB");
 const day = (ts) => new Date(ts).toLocaleDateString("en-US", { dateStyle: "medium" });
 
 const ICONS = {
-  rail: "M3 3h18v18H3z M9 3v18 M16 9l-3 3 3 3",
+  rail: "M1 1h11v9H1z M4 5.5h5 M7.5 3.5l2 2-2 2",
   dashboard: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   play: "M8 5l11 7-11 7z",
   provider: "M4 4h16v6H4z M4 14h16v6H4z M7 7h1 M7 17h1",
@@ -54,8 +54,9 @@ const ICONS = {
   exit: "M11 4H4v16h7 M9 12h12m-5-5 5 5-5 5",
 };
 
-const icon = (name) =>
-  `<svg class="nav-icon icon-${name}" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="${ICONS[name]}"/></svg>`;
+const icon = (name) => name === "rail"
+  ? `<svg class="nav-icon icon-rail" width="13.5" height="10.5" viewBox="0 0 13 11" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="${ICONS.rail}"/></svg>`
+  : `<svg class="nav-icon icon-${name}" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="${ICONS[name]}"/></svg>`;
 
 const NAV = [
   ["/dashboard", "dashboard", "Dashboard"],
@@ -73,7 +74,7 @@ function chrome(current) {
     ([href, name, label]) =>
       `<a href="${href}" aria-label="${label}" title="${label}"${href === current ? ' aria-current="page"' : ""}>${icon(name)}<span class="nav-label">${label}</span></a>`,
   ).join("");
-  return `<header id="chrome"><div class="bar"><div class="sidebar-top">${BRAND}<button id="sidebar-toggle" type="button" aria-controls="dashboard-nav" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar">${icon("rail")}</button></div><nav id="dashboard-nav" aria-label="Dashboard">${links}</nav><div class="theme-control"><button type="button" class="theme-launch" aria-pressed="false" aria-label="Theme" title="Theme">${icon("theme")}<span class="nav-label">Theme</span></button><form method="post" action="/dashboard/logout"><button class="exit" aria-label="Sign out" title="Sign out">${icon("exit")}<span class="nav-label">Sign out</span></button></form></div></div></header>`;
+  return `<header id="chrome"><div class="bar"><div class="sidebar-top">${BRAND}<button id="sidebar-toggle" type="button" aria-controls="dashboard-nav" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar">${icon("rail")}</button></div><nav id="dashboard-nav" aria-label="Dashboard">${links}</nav><div class="sidebar-divider" aria-hidden="true"></div><div class="theme-control"><button type="button" class="theme-launch" aria-pressed="false" aria-label="Theme" title="Theme">${icon("theme")}<span class="nav-label">Theme</span></button><form method="post" action="/dashboard/logout"><button class="exit" aria-label="Sign out" title="Sign out">${icon("exit")}<span class="nav-label">Sign out</span></button></form></div></div></header>`;
 }
 
 const THEME_OPTIONS = [
@@ -193,6 +194,14 @@ async function quotas(db, config, refresh) {
       chatgptQuota.accounts = chatgptAccounts.map((row) => {
         const result = chatgptQuota.accounts?.find((account) => account.label === row.name) || { ok: false, message: "No quota data.", quotas: [] };
         return { ...result, label: row.name };
+      });
+    }
+    for (const quota of rows) {
+      if (quota.provider === "chatgpt" || !quota.accounts) continue;
+      quota.accounts = quota.accounts.map((account) => {
+        const row = listProviders(db).find((item) => item.provider === quota.provider && item.name === account.label);
+        if (!row || row.active) return account;
+        return { ...account, ok: false, message: "Disabled" };
       });
     }
     const entry = { at: Date.now(), data: rows.map((quota) => ({ ...quota, name: providerName(quota.provider) })) };
@@ -455,41 +464,44 @@ function renderProviderDetails(id, rows, quotaOn, db) {
       if (!row.active) return row.data?.needsReconnect ? "Reconnect" : "Disabled";
       return min ? `Cooldown · ${min} min` : "Active";
     };
-    const modelCount = (MODEL_CATALOG[id] || []).filter((entry) => (entry[4] || "llm") === "llm").length;
+    const llmModels = (MODEL_CATALOG[id] || []).filter((entry) => (entry[4] || "llm") === "llm");
+    const shownModels = oauth ? llmModels.slice(0, 4) : llmModels;
+    const modelCount = llmModels.length;
     const accountRows = matching
       .map(
         (row) =>
-          `<div class="account-row"><b class="account-label">${oauth ? "" : "@"}${esc(row.name)}</b><span class="account-status ${wait(row) === "Active" ? "active" : wait(row).startsWith("Cooldown") ? "cooldown" : wait(row) === "Disabled" ? "disabled" : "reconnect"}">${wait(row)}</span><span data-account-quota="${id}|${esc(row.name)}" class="quota-cell"${oauth && row.data?.email ? ` title="${esc(row.data.email)}"` : ""}>${quotaOn ? "…" : ""}</span><div class="account-actions">${oauth ? "" : `<button type="button" class="mini" data-test="key" data-provider="${id}" data-account="${esc(row.name)}">Test key</button><span class="test-out" role="status"></span>`}<form method="post" action="${oauth ? "/dashboard/providers/chatgpt/remove" : "/dashboard/providers/key"}" data-confirm="Remove account ${esc(row.name)}"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="remove"><input type="hidden" name="label" value="${esc(row.name)}"><button class="danger mini">Remove</button></form></div></div>`,
+          `<div class="account-row" data-test-account="${esc(row.name)}" tabindex="0" title="Use this account for model tests" aria-pressed="false"><b class="account-label">${oauth ? "" : "@"}${esc(row.name)}</b><span class="account-status ${wait(row) === "Active" ? "active" : wait(row).startsWith("Cooldown") ? "cooldown" : wait(row) === "Disabled" ? "disabled" : "reconnect"}"><span class="account-status-text">${wait(row)}</span></span><span data-account-quota="${id}|${esc(row.name)}" class="quota-cell"${oauth && row.data?.email ? ` title="${esc(row.data.email)}"` : ""}>${quotaOn ? "…" : ""}</span><div class="account-actions">${oauth ? "" : `<button type="button" class="mini" data-test="key" data-provider="${id}" data-account="${esc(row.name)}">Test key</button><span class="test-out" role="status"></span>`}<form method="post" action="${oauth ? "/dashboard/providers/chatgpt/remove" : "/dashboard/providers/key"}" data-confirm="Remove account ${esc(row.name)}"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="remove"><input type="hidden" name="label" value="${esc(row.name)}"><button class="danger mini">Remove</button></form></div></div>`,
       )
       .join("");
     const accounts = keyed
       ? `<div class="account-list">${accountRows || '<p class="accounts-empty">No accounts yet.</p>'}</div>${oauth ? `<form class="account-add" data-chatgpt-connect method="get" action="/dashboard/providers/chatgpt/connect"><label>Label</label><input name="label" required maxlength="40" placeholder="e.g. luna-main"><button class="primary">Connect ChatGPT</button></form>` : ""}`
       : "";
     const enabledSet = enabledModels(db);
-    const accountPick = matching.length > 1 ? `<label title="Choose account for model tests">Test with <div class="custom-select" data-test-account data-value="" aria-label="Test with account"><input type="hidden" value=""><button type="button" class="select-trigger" aria-haspopup="listbox" aria-expanded="false">Any account</button><div class="select-menu" role="listbox" hidden><button type="button" role="option" data-value="" aria-selected="true">Any account</button>${matching.map((row) => `<button type="button" role="option" data-value="${esc(row.name)}" aria-selected="false">${esc(row.name)}</button>`).join("")}</div></div></label>` : "";
-    const modelRows = (MODEL_CATALOG[id] || [])
-      .filter((entry) => (entry[4] || "llm") === "llm")
+    const modelRows = shownModels
       .map(
         ([model, label]) =>
-          `<div class="mrow" data-model-search="${esc(`${model} ${label}`.toLowerCase())}" title="${esc(model)}"><input type="checkbox" name="model" value="${esc(model)}" aria-label="Enable ${esc(label)}" title="Tick to show in Combo"${enabledSet.has(`${id}|${model}`) ? " checked" : ""}><span class="mname">${esc(label)}${modelCooldownLeft(id, model) ? ` <small class="cool">cooldown ${Math.ceil(modelCooldownLeft(id, model) / 60000)}m</small>` : ""}</span><span class="test-cell"><button type="button" class="model-test" title="Test sends one short real request, a few tokens of credit." data-test="model" data-provider="${id}" data-model="${esc(model)}"${matching.length ? "" : " disabled"}>Test</button><span class="test-out" role="status"></span></span></div>`,
+          `<div class="mrow" data-model-search="${esc(`${model} ${label}`.toLowerCase())}" title="${esc(model)}"><input type="checkbox" name="model" value="${esc(model)}" aria-label="Enable ${esc(label)}" title="Tick to show in Combo"${enabledSet.has(`${id}|${model}`) ? " checked" : ""}><span class="mname">${esc(model)}${modelCooldownLeft(id, model) ? ` <small class="cool">cooldown ${Math.ceil(modelCooldownLeft(id, model) / 60000)}m</small>` : ""}</span><span class="test-cell"><button type="button" class="model-test" title="Test sends one short real request, a few tokens of credit." data-test="model" data-provider="${id}" data-model="${esc(model)}"${matching.length ? "" : " disabled"}>Test</button><span class="test-out" role="status"></span></span></div>`,
       )
       .join("");
+    const enabledCount = shownModels.filter(([model]) => enabledModels(db).has(`${id}|${model}`)).length;
+    const totalModels = shownModels.length;
+    const hiddenModelInputs = oauth
+      ? llmModels.slice(4).map(([model]) => `<input type="checkbox" name="model" value="${esc(model)}" hidden${enabledModels(db).has(`${id}|${model}`) ? " checked" : ""}>`).join("")
+      : "";
+    const subtitle = oauth ? `OAuth · ${matching.length} ${matching.length === 1 ? "account" : "accounts"} · ${enabledCount} of ${totalModels} models enabled` : matching.length ? `API key · ${matching.length} ${matching.length === 1 ? "account" : "accounts"} · ${enabledCount} of ${totalModels} models enabled` : "API key · No accounts yet";
     const modelsSection = keyed && (oauth || matching.length)
-      ? `<form class="models-form" method="post" action="/dashboard/providers/models"><input type="hidden" name="provider" value="${id}"><div class="models-head"><b>Models</b><div class="models-tools">${accountPick}<input class="model-filter" type="search" placeholder="Filter ${modelCount} models" aria-label="Filter ${modelCount} models"><button class="models-save">Save enabled models</button></div></div><div class="mgrid">${modelRows}</div></form>${oauth ? '<p class="chatgpt-risk">Uses a private ChatGPT endpoint. It may change or be blocked.</p>' : ""}<form class="model-add" method="post" action="/dashboard/providers/models"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><input name="model" required maxlength="100" placeholder="Add model by id (not in the catalog yet), e.g. vendor/model-name"><input name="label" maxlength="60" placeholder="Name (optional)" aria-label="Name (optional)"><button class="primary">Add model</button></form>`
+      ? `<form class="models-form" method="post" action="/dashboard/providers/models"><input type="hidden" name="provider" value="${id}"><div class="models-head"><b class="models-label">Models</b><b class="models-count">${enabledCount} of ${totalModels} enabled</b><div class="models-tools"><input class="model-filter" type="search" placeholder="Filter ${modelCount} models" aria-label="Filter ${modelCount} models"></div></div>${hiddenModelInputs}<div class="mgrid">${modelRows}</div></form>${oauth ? '<p class="chatgpt-risk">Uses a private ChatGPT endpoint. It may change or be blocked.</p>' : ""}${!oauth ? `<form class="model-add" method="post" action="/dashboard/providers/models"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><input name="model" required maxlength="100" placeholder="Add model by id (not in the catalog yet), e.g. vendor/model-name"><button class="primary">Add model</button></form>` : ""}`
       : "";
     const anyActive = matching.some((row) => row.active);
     const toggle = matching.length
       ? `<form method="post" action="/dashboard/providers/toggle"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="active" value="${anyActive ? "0" : "1"}"><button>${anyActive ? "Disable provider" : "Enable provider"}</button></form>`
       : "";
-    const enabledCount = (MODEL_CATALOG[id] || []).filter(([model, , , , type]) => (type || "llm") === "llm" && enabledModels(db).has(`${id}|${model}`)).length;
-    const totalModels = (MODEL_CATALOG[id] || []).filter((entry) => (entry[4] || "llm") === "llm").length;
-    const subtitle = oauth ? `OAuth · ${matching.length} ${matching.length === 1 ? "account" : "accounts"} · ${enabledCount} of ${totalModels} models enabled` : matching.length ? `API key · ${matching.length} ${matching.length === 1 ? "account" : "accounts"} · ${enabledCount} of ${totalModels} models enabled` : "API key · No accounts yet";
-    const accountsContent = matching.length ? accounts : `<p class="accounts-empty">No account connected. Add an API key to load this provider's models and enable them for Combo.</p>`;
+    const accountsContent = matching.length ? accounts : `<p class="empty-accounts">API key · No accounts yet</p>`;
     const addForm = oauth ? "" : `<div class="account-form" hidden><form class="account-add" method="post" action="/dashboard/providers/key"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><label>Label<input name="label" required maxlength="40" placeholder="e.g. cmc2"></label><label>API key<input type="password" name="key" required placeholder="Paste key" autocomplete="new-password"></label><button class="primary">Add account</button></form></div>`;
     const bodyQuota = `${quotaOn ? `<span data-quota="${id}" class="skeleton sk-inline" aria-label="Loading quota"></span>` : `<span data-quota="${id}">off</span>`}`;
     const headerAdd = oauth ? "" : `<button class="pc-add" type="button" data-provider-add="${id}" aria-expanded="false">Add account</button>`;
-    const header = `<header class="pc-head"><div class="pc-title"><b>${oauth ? "ChatGPT" : name}</b><small>${subtitle}</small></div>${headerAdd}${bodyQuota}</header>`;
-    return `<section class="provider-card${oauth ? " oauth-provider" : " api-provider"}">${header}<div class="pc-body"><div class="expand-head"><small>Aliases: ${esc(PROVIDERS[id].aliases.join(", "))}</small>${toggle}</div>${accountsContent}${addForm}${modelsSection}</div></section>`;
+    const header = `<header class="pc-head"><div class="pc-title"><b class="pc-title-text">${oauth ? "ChatGPT" : name}</b><small class="pc-subtitle">${subtitle}</small></div>${headerAdd}${bodyQuota}</header>`;
+    return `<section data-provider-card="${id}" class="provider-card${oauth ? " oauth-provider" : " api-provider"}">${header}<div class="pc-body"><div class="expand-head"><small>Aliases: ${esc(PROVIDERS[id].aliases.join(", "))}</small>${toggle}</div>${accountsContent}${addForm}${modelsSection}</div></section>`;
 }
 
 export function providersPage(db, config, res, url, host) {
@@ -516,7 +528,7 @@ export function providersPage(db, config, res, url, host) {
   const error = url.searchParams.get("error");
   const body = `${pageTop("Providers", "Connect accounts and choose which models are available in Combo.")}
 
-  ${chatgpt ? `<section class="providers-oauth"><h2 class="chatgpt-section-label">ChatGPT</h2><div class="provider-cards">${chatgpt}</div></section>` : ""}
+  ${chatgpt ? `<section class="providers-oauth"><h2 class="chatgpt-section-label">ChatGPT (OAuth)</h2><div class="provider-cards">${chatgpt}</div></section>` : ""}
   <h2 class="subhead providers-heading">API-key providers</h2><div class="provider-cards">${apiProviders}</div>
   ${quotaSettingsForm(db)}<p class="foot">Secrets stay in ${esc(config.dataDir)}. Import connections once with <code>npm run import</code>.</p>`;
   const flash = notice ? { ok: true, message: notice } : error ? { ok: false, message: error } : null;

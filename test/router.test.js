@@ -909,7 +909,7 @@ test("quota checks can be disabled, cached and given a fetch period", async () =
   assert.match(providersPage.text, /data-quota="deepseek">off</);
   assert.match(providersPage.text, /class="account-row"/);
   assert.doesNotMatch(providersPage.text, /<section class="provider-card api-provider"><header class="pc-head"><div class="pc-title"><b>DeepSeek<\/b>[\s\S]*?<div class="models-form"/);
-  assert.match(providersPage.text, /No account connected\. Add an API key to load this provider's models and enable them for Combo\./);
+  assert.match(providersPage.text, /API key · No accounts yet/);
   assert.match(providersPage.text, /class="models-head"/);
   assert.match(providersPage.text, /placeholder="Filter 8 models"/);
   assert.match(providersPage.text, /placeholder="Filter 105 models"/);

@@ -63,7 +63,7 @@ try {
     await wait();
   }
   run(["goto", "--url", `${base}/dashboard/providers`]);
-  const selectors = ["main", ".page-top", ".providers-oauth", ".oauth-provider", ".providers-heading", ".api-provider", ".account-row", ".models-head", ".mgrid", ".quota-settings"];
+  const selectors = ["main", ".page-top", ".providers-oauth", ".chatgpt-section-label", ".oauth-provider", ".providers-heading", ".api-provider", ".account-row", ".models-head", ".mgrid", ".quota-settings", "#sidebar-toggle", "nav a[aria-current]"];
   for (const [width, height] of [[1280, 900], [1024, 900], [768, 900], [390, 844], [900, 1600]]) {
     run(["set", "viewport", String(width), String(height)]);
     await wait();
@@ -92,6 +92,14 @@ try {
   run(["click", '#confirm-dialog button[value="cancel"]']);
   await wait();
   console.log("DELETE_CANCEL", measure(`JSON.stringify({open:document.querySelector('#confirm-dialog').open,accounts:document.querySelectorAll('.oauth-provider .account-row').length})`));
+  for (const [name,width,height] of [["Dark-1280",1280,900],["Dark-390",390,844]]) {
+    run(["set","viewport",String(width),String(height)]);
+    if (width===390) await wait();
+    run(["click",'.theme-launch:not([aria-haspopup])']);
+    const dark=measure(`JSON.stringify({theme:document.documentElement.dataset.theme,card:(()=>{const r=document.querySelector('.provider-card').getBoundingClientRect();const s=getComputedStyle(document.querySelector('.provider-card'));return{x:r.x,y:r.y,w:r.width,h:r.height,bg:s.backgroundColor,border:s.borderColor,radius:s.borderRadius}})(),doc:{width:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth}})`);
+    console.log(name,JSON.stringify(dark));
+    run(["screenshot",`C:/Users/zen/Desktop/workspace/design/router-mini/impl-qa/Providers-${name}.png`]);
+  }
   console.log("QA_DATA_DIR", dataDir, "QA_PORT", port);
 } finally {
   try { run(["close"]); } catch { /* browser may not have opened */ }

@@ -37,12 +37,6 @@ try {
   const insert = db.prepare("INSERT INTO providers(id,provider,name,auth_type,data,active,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?)");
   for (const [id, provider, label] of [["cc1", "commandcode", "cmc"], ["cc2", "commandcode", "cmc2"], ["cc3", "commandcode", "cmc3"], ["oc1", "opencode-go", "ocg-main"], ["oc2", "opencode-go", "ocg-backup"], ["ds1", "deepseek", "ds-key"]]) insert.run(id, provider, label, "api_key", JSON.stringify({ apiKey: "qa" }), now, now);
   db.prepare("INSERT INTO meta(key,value) VALUES('quota_enabled','1') ON CONFLICT(key) DO UPDATE SET value='1'").run();
-  const add = db.prepare("INSERT INTO usage_log(ts,provider,model,endpoint,status,http_status,prompt_tokens,completion_tokens,ms,error,account) VALUES(?,?,?,?,?,?,?,?,?,?,?)");
-  for (const [i, ok, fail] of [[0, 9, 1], [1, 13, 2], [2, 11, 0], [3, 15, 3], [4, 8, 1], [5, 8, 4]]) {
-    const ts = new Date(Date.now() - (5 - i) * 3600000).toISOString();
-    for (let n = 0; n < ok; n++) add.run(ts, "commandcode", "glm-5.1", "/v1/chat/completions", "ok", 200, 50, 40, 200, null, i < 3 ? "cmc" : "cmc2");
-    for (let n = 0; n < fail; n++) add.run(ts, "commandcode", "glm-5.1", "/v1/chat/completions", "failed", 429, 50, 0, 200, "Rate limit exceeded", "cmc");
-  }
   db.close();
 
   const base = `http://127.0.0.1:${port}`;
@@ -51,7 +45,7 @@ try {
   if (run(["snapshot", "-i"]).includes("Sign in")) {
     run(["fill", 'input[type="password"]', "1234"]);
     run(["click", "button.primary"]);
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await new Promise((resolve) => setTimeout(resolve, 500));
   }
   const measureMap = `(() => {
     const graph = document.querySelector('.graph'), nodes = [...(graph?.querySelectorAll('.journey-node') || [])];
@@ -60,22 +54,26 @@ try {
     for(let i=0;i<nodes.length;i++) for(let j=i+1;j<nodes.length;j++) { const a=rect(nodes[i]),b=rect(nodes[j]); if(a.x<b.right&&a.right>b.x&&a.y<b.bottom&&a.bottom>b.y) overlaps.push({nodes:[nodes[i].dataset.node,nodes[j].dataset.node],boxes:[a,b]}); }
     const clipped=[];
     for(const node of nodes) for(const el of node.querySelectorAll('*')) if(el.children.length===0&&el.scrollWidth>el.clientWidth) clipped.push({node:node.dataset.node,text:el.textContent,scrollWidth:el.scrollWidth,clientWidth:el.clientWidth});
-    return {horizontalOverflow:document.documentElement.scrollWidth>document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,clientWidth:document.documentElement.clientWidth,overlappingNodePairs:overlaps,clippedText:clipped};
+    const router=graph?.querySelector('.router-lane .journey-node')?.getBoundingClientRect();
+    const client=graph?.querySelector('.client-lane > div')?.getBoundingClientRect();
+    const provider=graph?.querySelector('.provider-lane > div')?.getBoundingClientRect();
+    const cards=[...document.querySelectorAll('.dashboard-quota .quota-card')].map(e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height}});
+    return {horizontalOverflow:document.documentElement.scrollWidth>document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,clientWidth:document.documentElement.clientWidth,overlappingNodePairs:overlaps,clippedText:clipped,routerCenterY:router?+(router.y+router.height/2).toFixed(2):null,clientStackCenterY:client?+(client.y+client.height/2).toFixed(2):null,providerStackCenterY:provider?+(provider.y+provider.height/2).toFixed(2):null,backgroundImage:getComputedStyle(graph).backgroundImage,quotaCards:cards,quotaCardRows:new Set(cards.map(c=>c.y)).size};
   })()`;
   const pages = [["Dashboard", "/dashboard"], ["Playground", "/dashboard/playground"], ["Providers", "/dashboard/providers"], ["Usage", "/dashboard/usage"], ["Combo", "/dashboard/combos"], ["API key", "/dashboard/keys"]];
-  const widths = [[1280, 1000], [1024, 1000], [768, 1000], [600, 1000], [390, 1000], [900, 1600]];
-  for (const [width, height] of widths) {
+  for (const [width, height] of [[1280,1000],[1440,1000],[1024,1000],[768,1000],[600,1000],[390,1000],[900,1600]]) {
     run(["set", "viewport", String(width), String(height)]);
     run(["open", `${base}/dashboard`]);
-    await new Promise((resolve) => setTimeout(resolve, 350));
+    await new Promise((resolve) => setTimeout(resolve, 250));
     const routeMap = JSON.parse(run(["eval", measureMap]));
-    const selectCounts = {};
+    const selectCounts = {}, dropdownChecks = {};
     for (const [name, route] of pages) {
       run(["open", `${base}${route}`]);
-      await new Promise((resolve) => setTimeout(resolve, 150));
+      await new Promise((resolve) => setTimeout(resolve, 120));
       selectCounts[name] = Number(run(["eval", "document.querySelectorAll('select').length"]));
+      dropdownChecks[name] = JSON.parse(run(["eval", `(() => { const all=[...document.querySelectorAll('.custom-select')]; let opened=0,picked=0,escaped=0,keyboard=0; for(const s of all){const t=s.querySelector('.select-trigger'),m=s.querySelector('.select-menu');t.click();if(s.classList.contains('open')&&!m.hidden)opened++;if(s.id==='chart-period'){t.focus();t.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));if(s.classList.contains('open')){const active=document.activeElement;active.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));active.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));keyboard=1;}}else{t.focus();t.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));if(!s.classList.contains('open'))escaped++;}const opt=[...s.querySelectorAll('[role=option]')].find(o=>o.getAttribute('aria-disabled')!=='true'&&!o.disabled&&o.dataset.value!==s.dataset.value);if(opt){t.click();opt.click();if(!s.classList.contains('open')&&m.hidden)picked++;}}document.body.click();return {count:all.length,opened,picked,escaped,keyboard,closedOutside:!document.querySelector('.custom-select.open')};})()`]));
     }
-    console.log(JSON.stringify({ viewport: `${width}x${height}`, routeMap, selectCounts }));
+    console.log(JSON.stringify({viewport:`${width}x${height}`,routeMap,selectCounts,dropdownChecks}));
   }
 } finally {
   try { run(["close"]); } catch {}

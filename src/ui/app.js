@@ -24,10 +24,67 @@ const el = (tag, props = {}, ...children) => {
   return node;
 };
 
+function initSelects(root = document) {
+  const close = (except) => root.querySelectorAll(".custom-select.open").forEach((item) => {
+    if (item === except) return;
+    item.classList.remove("open");
+    item.querySelector(".select-menu")?.setAttribute("hidden", "");
+    item.querySelector(".select-trigger")?.setAttribute("aria-expanded", "false");
+  });
+  root.querySelectorAll(".custom-select").forEach((select) => {
+    if (select.dataset.initialized) return;
+    select.dataset.initialized = "true";
+    const trigger = select.querySelector(".select-trigger"), menu = select.querySelector(".select-menu");
+    if (!trigger || !menu) return;
+    const options = () => [...menu.querySelectorAll('[role="option"]')].filter((option) => !option.disabled && option.getAttribute("aria-disabled") !== "true");
+    const value = () => select.dataset.value || "";
+    const pick = (option) => {
+      if (!option || option.disabled || option.getAttribute("aria-disabled") === "true") return;
+      select.dataset.value = option.dataset.value ?? "";
+      select.value = select.dataset.value;
+      const hidden = select.querySelector('input[type="hidden"]');
+      if (hidden) hidden.value = select.dataset.value;
+      trigger.textContent = option.textContent;
+      menu.querySelectorAll('[role="option"]').forEach((item) => item.setAttribute("aria-selected", String(item === option)));
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      close();
+      trigger.focus();
+    };
+    trigger.addEventListener("click", () => {
+      const opening = !select.classList.contains("open");
+      close(select);
+      select.classList.toggle("open", opening);
+      if (opening) menu.removeAttribute("hidden"); else menu.setAttribute("hidden", "");
+      trigger.setAttribute("aria-expanded", String(opening));
+      if (opening) options()[Math.max(0, options().findIndex((item) => item.dataset.value === value()))]?.focus();
+    });
+    trigger.addEventListener("keydown", (event) => { if (["ArrowDown", "ArrowUp", "Enter", " "].includes(event.key)) { event.preventDefault(); if (!select.classList.contains("open")) trigger.click(); } });
+    menu.addEventListener("keydown", (event) => {
+      const list = options(), index = list.indexOf(document.activeElement);
+      if (event.key === "Escape") { event.preventDefault(); close(); trigger.focus(); }
+      else if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); list[(index + (event.key === "ArrowDown" ? 1 : -1) + list.length) % list.length]?.focus(); }
+      else if (event.key === "Home") { event.preventDefault(); list[0]?.focus(); }
+      else if (event.key === "End") { event.preventDefault(); list.at(-1)?.focus(); }
+      else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); pick(document.activeElement); }
+    });
+    menu.addEventListener("click", (event) => pick(event.target.closest('[role="option"]')));
+    menu.querySelectorAll('[role="option"]').forEach((option) => { option.tabIndex = -1; });
+    menu.addEventListener("mouseover", (event) => { const option = event.target.closest('[role="option"]'); if (option && !option.disabled) option.focus(); });
+    const selected = options().find((option) => option.dataset.value === value() && option.getAttribute("aria-selected") === "true");
+    if (selected) trigger.textContent = selected.textContent;
+    select.tabIndex = -1;
+  });
+  if (!document.__customSelectOutsideHandler) {
+    document.__customSelectOutsideHandler = true;
+    document.addEventListener("click", (event) => { if (!event.target.closest(".custom-select")) close(); });
+    document.addEventListener("keydown", (event) => { if (event.key === "Escape") close(); });
+  }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   const $ = (selector) => document.querySelector(selector);
   applyTheme(document.documentElement.dataset.theme);
-
+  initSelects();
   document.addEventListener("input", (event) => {
     const filter = event.target.closest(".model-filter");
     if (!filter) return;
@@ -265,6 +322,21 @@ function quotaText(q) {
   return `${n(q.used)} / ${n(q.total)} used`;
 }
 
+function resetText(value, now = Date.now()) {
+  const time = Date.parse(value);
+  if (!Number.isFinite(time) || time <= now) return "";
+  const minutes = Math.floor((time - now) / 60000);
+  if (minutes < 24 * 60) return `Resets in ${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+  return `Resets ${new Date(time).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}`;
+}
+
+function quotaDisplayText(q) {
+  const empty = !q.isBalance && q.total > 0 && q.used >= q.total;
+  const value = empty ? `0 / ${q.total} left` : quotaText(q);
+  const reset = resetText(q.resetAt);
+  return { text: `${value}${reset ? ` · ${reset}` : ""}`, empty };
+}
+
 let quotaTimer = null;
 
 async function loadQuotas(refresh) {
@@ -319,7 +391,8 @@ async function loadQuotas(refresh) {
     const quotas = account.quotas || [];
     const quota = quotas.find((item) => item.isBalance) || quotas.reduce((best, item) => !best || item.used / (item.total || 1) > best.used / (best.total || 1) ? item : best, null);
     if (!quota) { row.append(el("small", { textContent: "No quota data." })); return row; }
-    const line = el("div", { className: "quota-account-window" }, el("small", { textContent: quotaText(quota) }));
+    const { text, empty } = quotaDisplayText(quota);
+    const line = el("div", { className: "quota-account-window" }, el("small", { className: empty ? "quota-empty" : "", textContent: text }));
     if (quota.total > 0) line.append(el("meter", { max: quota.total, value: quota.isBalance ? quota.remaining : quota.used, "aria-label": `${label} ${quota.name}: ${quotaText(quota)}` }));
     row.append(line);
     return row;
@@ -340,7 +413,7 @@ async function loadQuotas(refresh) {
       const [provider, label] = cell.dataset.accountQuota.split("|");
       const quota = quotas.find((item) => item.provider === provider);
       const account = quota?.accounts?.find((item) => item.label === label) || (quota && !quota.accounts ? { label, ...quota } : null);
-      cell.textContent = account ? accountLine(account).slice(label.length + 3) : "unavailable";
+      cell.textContent = account?.ok && account.quotas?.length ? quotaDisplayText(account.quotas.find((item) => item.isBalance) || account.quotas[0]).text : account?.message || "unavailable";
       continue;
     }
     const quota = quotas.find((item) => item.provider === cell.dataset.quota);
@@ -353,7 +426,7 @@ async function loadQuotas(refresh) {
     let q = quota?.ok ? quota.quotas?.[0] : null;
     if (q && !q.isBalance) q = quota.quotas.reduce((a, b) => (b.used / b.total > a.used / a.total ? b : a));
     cell.className = "";
-    cell.textContent = !q ? "unavailable" : q.isBalance ? quotaText(q) : `${quotaText(q)} (${q.name})`;
+    cell.textContent = !q ? "unavailable" : `${quotaDisplayText(q).text}${q.isBalance ? "" : ` (${q.name})`}`;
   }
   button?.removeAttribute("disabled");
   const note = document.getElementById("quota-updated");

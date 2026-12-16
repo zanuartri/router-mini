@@ -580,7 +580,7 @@ function playground() {
 const CLIENTS = ["pi", "omp", "opencode", "other"];
 function clientKey(label) { return CLIENTS.includes(label) ? label : "other"; }
 
-// Activity rows mirror the server-rendered ones: provider · status, then model · outcome.
+// Activity rows mirror the server-rendered ones: provider · status, then model · account · outcome.
 function attemptText(event) {
   const model = event.model ? `${event.model}${event.account ? ` · @${event.account}` : ""} · ` : "";
   return model + (event.type === "success" ? "Succeeded" : "Failed attempt");

@@ -574,18 +574,18 @@ test("event stream needs a session and reports fallback without any content", as
   assert.equal(clientLabel("omp/1.2"), "omp");
 });
 
-test("activity rows carry the routed model and no client label", async () => {
+test("activity rows carry the routed model and account, not the client label", async () => {
   const cookie = await dashboardCookie();
   const dashboard = await call("/dashboard", { key: null, headers: { Cookie: cookie } });
   const list = dashboard.text.match(/<ol id="activity">(.*?)<\/ol>/s);
   assert.ok(list, "activity list");
-  assert.match(list[1], /<b>Command Code <span class="mono">· 200<\/span><\/b><small>deepseek\/deepseek-v4-flash · Succeeded<\/small>/);
-  assert.match(list[1], /<b>OpenCode Go <span class="mono">· 429<\/span><\/b><small>quota · Failed attempt<\/small>/);
+  assert.match(list[1], /<b>Command Code <span class="mono">· 200<\/span><\/b><small>deepseek\/deepseek-v4-flash · @cc · Succeeded<\/small>/);
+  assert.match(list[1], /<b>OpenCode Go <span class="mono">· 429<\/span><\/b><small>quota · @go · Failed attempt<\/small>/);
   assert.doesNotMatch(list[1], /· (pi|omp|opencode|client)<\/small>/);
 
   const sandbox = { document: { documentElement: { dataset: {} }, querySelectorAll: () => [], addEventListener() {} } };
   vm.runInNewContext(fs.readFileSync(new URL("../src/ui/app.js", import.meta.url), "utf8"), sandbox);
-  assert.equal(sandbox.attemptText({ model: "deepseek/deepseek-v4-flash", type: "success" }), "deepseek/deepseek-v4-flash · Succeeded");
+  assert.equal(sandbox.attemptText({ model: "deepseek/deepseek-v4-flash", account: "deepseek-key", type: "success" }), "deepseek/deepseek-v4-flash · @deepseek-key · Succeeded");
   assert.equal(sandbox.attemptText({ model: "quota", type: "fallback" }), "quota · Failed attempt");
 });
 

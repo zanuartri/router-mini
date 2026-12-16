@@ -147,8 +147,7 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
   track("start");
   let lastError = null;
   let curAccount = null;
-  // the account is only worth naming when the provider has more than one
-  const label = (provider, name) => (name && getProvider(db, provider).length > 1 ? name : null);
+  const label = (_provider, name) => name || null;
   for (let i = 0; i < attempts.length; i++) {
     curAccount = null;
     const ref = attempts[i];

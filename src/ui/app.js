@@ -160,7 +160,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (form.matches("form[data-chatgpt-connect]")) {
       event.preventDefault();
       // Open a blank popup synchronously; redirect only to the trusted auth origin below.
-      const popup = window.open(new URL("/dashboard/providers", location.origin), "router-mini-chatgpt-login");
+      const popup = window.open(`${location.origin}/dashboard/providers`, "router-mini-chatgpt-login");
       const label = new FormData(form).get("label") || "chatgpt";
       const trusted = (value) => {
         try {
@@ -257,7 +257,7 @@ function routePicker(root) {
   function render(focusIndex) {
     field.value = routes.join("\n");
     for (const box of boxes) box.checked = routes.includes(box.dataset.route);
-    for (const option of select?.options || []) option.disabled = routes.includes(option.value);
+    for (const option of menu?.querySelectorAll('[role="option"]') || []) option.disabled = routes.includes(option.dataset.value);
     list.replaceChildren(
       ...routes.map((route, i) => {
         const li = el("li", { className: "seat-row" });
@@ -280,19 +280,34 @@ function routePicker(root) {
       (buttons?.[focusIndex === 0 ? 1 : 0] || buttons?.[0])?.focus();
     }
   }
-  const select = root.querySelector(".seat-model");
-  if (select) {
-    const options = boxes.map((box) => {
-      const option = el("option", { value: box.dataset.route, textContent: `${box.dataset.label} · ${box.dataset.provider}` });
-      if (routes.includes(box.dataset.route)) option.disabled = true;
+  const select = root.querySelector(".seat-model"), menu = select?.querySelector(".select-menu");
+  if (select && menu) {
+    menu.replaceChildren(...boxes.map((box) => {
+      const option = el("button", { type: "button", role: "option", textContent: `${box.dataset.label} · ${box.dataset.provider}` });
+      option.dataset.value = box.dataset.route;
+      option.disabled = routes.includes(box.dataset.route);
       return option;
+    }));
+    for (const option of menu.querySelectorAll('[role="option"]')) option.tabIndex = -1;
+    menu.addEventListener("click", (event) => {
+      const option = event.target.closest('[role="option"]');
+      if (!option || option.disabled) return;
+      select.dataset.value = option.dataset.value;
+      select.querySelector('input[type="hidden"]').value = option.dataset.value;
+      select.querySelector(".select-trigger").textContent = option.textContent;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      menu.hidden = true;
+      select.classList.remove("open");
+      select.querySelector(".select-trigger").setAttribute("aria-expanded", "false");
     });
-    select.append(...options);
     root.querySelector(".seat-add-button").addEventListener("click", () => {
-      if (!select.value || routes.includes(select.value)) return;
-      routes.push(select.value);
-      for (const option of select.options) option.disabled = routes.includes(option.value);
-      select.value = "";
+      const route = select.dataset.value;
+      if (!route || routes.includes(route)) return;
+      routes.push(route);
+      select.dataset.value = "";
+      const hidden = select.querySelector('input[type="hidden"]');
+      if (hidden) hidden.value = "";
+      select.querySelector(".select-trigger").textContent = "Choose an enabled model";
       render();
     });
   }

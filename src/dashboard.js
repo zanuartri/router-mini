@@ -623,7 +623,7 @@ const compact = (n) => new Intl.NumberFormat("en-US", { notation: "compact", max
 function lineChart(title, values, labels, unit) {
   const max = Math.max(...values) || 1;
   const x = (i) => (i / (values.length - 1)) * 100;
-  const y = (v) => 100 - (v / max) * 100;
+  const y = (v) => 5 + (1 - v / max) * 90;
   const summary = values.map((v, i) => (v ? `${labels[i]}: ${v}${unit}` : "")).filter(Boolean).join(", ") || "no data";
   const guides = ["0", "50", "100"].map((t) => `<i class="guide" style="top:${t}%"></i>`).join("");
   const line = values.map((v, i) => `${x(i)},${y(v)}`).join(" ");

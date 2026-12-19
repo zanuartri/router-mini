@@ -46,7 +46,8 @@ try {
     const promptTokens = isRecent ? 812 : Math.floor(rowTokens * 0.75);
     const completionTokens = isRecent ? 240 : rowTokens - promptTokens;
     const recentOffset = [3,2,1,0][i];
-    const timestamp = isRecent ? now - recentOffset*60000 : now - (120 + ((j*7+i*11)%90))*60000;
+    const trend = [0,1,2,3,4,5,6,5,4,3,2,1][j%12];
+    const timestamp = isRecent ? now - recentOffset*60000 : now - (23-trend*2)*3600000 - ((j*7+i*11)%45)*60000;
     insert.run(new Date(timestamp).toISOString(),provider,model,"/v1/chat/completions",err?"error":"ok",isRecent?recentCode:(err?429:200),promptTokens,completionTokens,120,err?"Rate limited":null);
   }
   db.close();
@@ -60,14 +61,15 @@ try {
   ]};
   run(["network","route",base+"/dashboard/quotas","--body",JSON.stringify(mockedQuotas)]);
   run(["goto","--url",base+"/dashboard/usage"]); await wait(800);
-  const selectors=[".usage-page-top",".usage-metrics",".usage-charts",".usage-charts .chart",".usage-quota>.usage-section-title",".quota-controls",".quota-settings",".usage-quota .quota-grid",".usage-quota .quota-card",".usage-table",".usage-recent","#chrome",".sidebar-top","nav a",".theme-control"];
+  const selectors=[".usage-page-top",".usage-metrics",".usage-charts",".usage-charts .chart",".usage-charts .chart:nth-child(3)",".usage-charts .chart:nth-child(3) li",".usage-charts .chart:first-child .x-axis",".usage-charts .chart:first-child .plot-area",".usage-quota>.usage-section-title",".quota-controls",".quota-settings",".usage-quota .quota-grid",".usage-quota .quota-card",".usage-table",".usage-table .usage-group-row",".usage-recent","#chrome",".sidebar-top","nav a","#sidebar-toggle",".sidebar-divider",".theme-control",".theme-control .theme-launch",".theme-control .exit"];
   for(const [w,h] of [[1280,1300],[1024,900],[768,900],[390,844],[900,1600]]) {
     run(["set","viewport",String(w),String(h)]); await wait(250);
     const selectorJson=JSON.stringify(selectors);
     const probe=function(list){return list.map(function(sel){var e=document.querySelector(sel);if(!e)return {sel:sel,missing:true};var r=e.getBoundingClientRect();return {sel:sel,x:+r.x.toFixed(1),y:+r.y.toFixed(1),w:+r.width.toFixed(1),h:+r.height.toFixed(1),overflow:e.scrollWidth>e.clientWidth}})};
-    const result=measure("(function(){return {elements:("+probe.toString()+")("+selectorJson+"),doc:{clientWidth:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,scrollHeight:document.documentElement.scrollHeight},bodyClasses:document.body.className}})()");
+    const result=measure("(function(){var r=function(s){var e=document.querySelector(s);if(!e)return null;var b=e.getBoundingClientRect();return {x:+b.x.toFixed(1),y:+b.y.toFixed(1),w:+b.width.toFixed(1),h:+b.height.toFixed(1),bottom:+b.bottom.toFixed(1)}};return {elements:("+probe.toString()+")("+selectorJson+"),tableRows:Array.from(document.querySelectorAll('.usage-table .usage-group-row')).map(function(e){var b=e.getBoundingClientRect();return {y:+b.y.toFixed(1),bottom:+b.bottom.toFixed(1),h:+b.height.toFixed(1)}}),bars:Array.from(document.querySelectorAll('.provider-bars li')).map(function(e){var b=e.getBoundingClientRect();return {y:+b.y.toFixed(1),bottom:+b.bottom.toFixed(1),h:+b.height.toFixed(1)}}),sidebar:Array.from(document.querySelectorAll('nav a')).map(function(e){var b=e.getBoundingClientRect();return {y:+b.y.toFixed(1),h:+b.height.toFixed(1)}}),toggle:r('#sidebar-toggle'),footer:[r('.theme-launch'),r('.theme-launch .nav-label'),r('.exit'),r('.exit .nav-label')],plot:r('.usage-charts .chart:first-child .plot-area'),labels:r('.usage-charts .chart:first-child .x-axis'),table:r('.usage-table'),recent:r('.usage-recent'),doc:{clientWidth:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,scrollHeight:document.documentElement.scrollHeight},bodyClasses:document.body.className}})()");
     console.log("VIEWPORT", w, "x", h, JSON.stringify(result));
     if(w===1280) { fs.mkdirSync("qa-usage",{recursive:true}); run(["screenshot","qa-usage/Light-1280-Expanded.png"]); }
+    if(w===1280 && h===1300) { run(["goto","--url",base+"/dashboard/providers"]); await wait(300); console.log("PROVIDERS_NAV",JSON.stringify(measure("Array.from(document.querySelectorAll('nav a')).map(function(e){var r=e.getBoundingClientRect();return {y:+r.y.toFixed(1),h:+r.height.toFixed(1)}})"))); run(["goto","--url",base+"/dashboard/usage"]); await wait(300); }
   }
   run(["set","viewport","1280","1300"]);
   run(["click","#sidebar-toggle"]); run(["click","#sidebar-toggle"]);

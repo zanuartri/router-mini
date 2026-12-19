@@ -1,5 +1,7 @@
 # API key design deltas
 
-- The page keeps the one-time-key banner conditional on creating a key; initial page screenshots omit it. Banner screenshot was not captured because it requires creating a key.
-- QA seeds three representative keys and expands the first row only for the expanded-state screenshot; the live disclosure remains user-controlled. The key card is y=218 at 1280px and y=212 at 390px.
-- Mobile layout adapts the expanded row and revoke action without clipping. Figspecs provide collapsed 390px variants only.
+- QA creates a real key through the dashboard flow and captures the one-time banner in both themes; the banner is conditional on creation.
+- The expanded disclosure keeps the status pill in its 56px header and places the revoke explanation/action in a separate panel below it. QA seeds three representative keys and captures expanded and collapsed states.
+- Dark banner styling uses the existing dark surface/text tokens for readable key text and a restrained border; the design specs provide no dark banner reference, so this is an intentional theme-consistency delta.
+- The light banner uses a thin green border and 12px radius; copy reads “New key (shown once)” and the note is 12px.
+- Mobile layout adapts the expanded row and revoke action without horizontal clipping. Figspecs provide collapsed 390px variants only.

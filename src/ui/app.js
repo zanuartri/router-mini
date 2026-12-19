@@ -160,7 +160,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (form.matches("form[data-chatgpt-connect]")) {
       event.preventDefault();
       // Open a blank popup synchronously; redirect only to the trusted auth origin below.
-      const popup = window.open("/dashboard/providers", "router-mini-chatgpt-login");
+      const popup = window.open(new URL("/dashboard/providers", location.origin), "router-mini-chatgpt-login");
       const label = new FormData(form).get("label") || "chatgpt";
       const trusted = (value) => {
         try {
@@ -447,9 +447,12 @@ async function loadQuotas(refresh) {
         const account = quota?.accounts?.find((item) => item.ok) || quota?.accounts?.[0];
         const q = account?.quotas?.find((item) => item.isBalance) || account?.quotas?.reduce((best, item) => !best || item.used / (item.total || 1) > best.used / (best.total || 1) ? item : best, null);
         const status = account?.ok ? "Connected" : provider === "openrouter" && !account ? "Key required" : account?.message || "Unavailable";
-        const value = q && account?.ok ? quotaDisplayText(q).text : "Unavailable";
-        const node = el("article", { className: "quota-card usage-quota-card" }, el("h3", { textContent: quota?.name || provider }), el("small", { textContent: `${q?.name || "Credits"} · ${status}` }), el("strong", { textContent: value }));
+        const display = q && account?.ok ? quotaDisplayText(q) : null;
+        const value = display?.text.split(" · Resets")[0] || "Unavailable";
+        const reset = display && display.text !== value ? display.text.slice(value.length + 3) : "";
+        const node = el("article", { className: `quota-card usage-quota-card${display?.empty ? " is-empty" : ""}${!account?.ok ? " is-unavailable" : ""}` }, el("h3", { textContent: quota?.name || provider }), el("small", { textContent: `${q?.name || "Credits"} · ${status}` }), el("strong", { textContent: value, title: display?.text || value }));
         if (q?.total > 0) node.append(el("meter", { max: q.total, value: q.isBalance ? q.remaining : q.used, "aria-label": `${quota.name}: ${quotaDisplayText(q).text}` }));
+        if (reset) node.append(el("small", { className: "quota-reset", textContent: reset, title: reset }));
         return node;
       }));
     } else grid.replaceChildren(...quotas.map(card));

@@ -777,7 +777,7 @@ function keysPage(db, res, method, rawBody, host) {
       const action = row.active
         ? `<p>Revoking stops this client immediately.</p><form method="post" action="/dashboard/keys" data-confirm="Revoke key"><input type="hidden" name="action" value="revoke"><input type="hidden" name="id" value="${esc(row.id)}"><button class="danger">Revoke key</button></form>`
         : "<p>This key has been revoked.</p>";
-      return `<details><summary class="row key-row"><span class="key-chevron" aria-hidden="true">▸</span><span class="key-name"><b>${esc(row.name)}</b><small>${esc(row.prefix)}</small></span><span class="key-status ${row.active ? "active" : "revoked"}">${row.active ? "Active" : "Revoked"}</span><span class="key-date">Created ${esc(new Date(row.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }))}</span></summary><div class="expand">${action}</div></details>`;
+      return `<details><summary class="row key-row"><span class="key-chevron" aria-hidden="true">▾</span><span class="key-name"><b>${esc(row.name)}</b><small>${esc(row.prefix)}</small></span><span class="key-status ${row.active ? "active" : "revoked"}">${row.active ? "Active" : "Revoked"}</span><span class="key-date">Created ${esc(new Date(row.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }))}</span></summary><div class="expand">${action}</div></details>`;
     })
     .join("");
   const body = `<div class="top page-top key-page-top"><h1>API key</h1><button type="button" class="primary" data-open="new-key">Create key</button></div>

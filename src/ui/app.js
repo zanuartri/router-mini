@@ -352,7 +352,7 @@ function quotaText(q) {
   const n = (v) => Number(v).toLocaleString("en-US", { maximumFractionDigits: 2 });
   const money = (v) => Number(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   if (q.isBalance) return q.currency ? `${q.currency} ${money(q.remaining)} left` : `${n(q.remaining)} credits left`;
-  if (q.percent) return `${n(q.used)}% used`;
+  if (q.percent || q.name === "Weekly limit") return `${n(q.used)}% used`;
   return `${n(q.used)} / ${n(q.total)} used`;
 }
 
@@ -440,7 +440,19 @@ async function loadQuotas(refresh) {
   };
   for (const grid of grids) {
     grid.removeAttribute("aria-busy");
-    grid.replaceChildren(...quotas.map(card));
+    if (grid.closest(".usage-quota")) {
+      const providers = ["commandcode", "opencode-go", "deepseek", "openrouter"];
+      grid.replaceChildren(...providers.map((provider) => {
+        const quota = quotas.find((item) => item.provider === provider);
+        const account = quota?.accounts?.find((item) => item.ok) || quota?.accounts?.[0];
+        const q = account?.quotas?.find((item) => item.isBalance) || account?.quotas?.reduce((best, item) => !best || item.used / (item.total || 1) > best.used / (best.total || 1) ? item : best, null);
+        const status = account?.ok ? "Connected" : provider === "openrouter" && !account ? "Key required" : account?.message || "Unavailable";
+        const value = q && account?.ok ? quotaDisplayText(q).text : "Unavailable";
+        const node = el("article", { className: "quota-card usage-quota-card" }, el("h3", { textContent: quota?.name || provider }), el("small", { textContent: `${q?.name || "Credits"} · ${status}` }), el("strong", { textContent: value }));
+        if (q?.total > 0) node.append(el("meter", { max: q.total, value: q.isBalance ? q.remaining : q.used, "aria-label": `${quota.name}: ${quotaDisplayText(q).text}` }));
+        return node;
+      }));
+    } else grid.replaceChildren(...quotas.map(card));
   }
   for (const cell of cells) {
     if (cell.dataset.accountQuota) {

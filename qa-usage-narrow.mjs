@@ -40,7 +40,7 @@ try {
     const fixture = {enabled:true,fetchedAt:new Date().toISOString(),quotas:[
       {provider:'commandcode',name:'Command Code',ok:true,accounts:[{label:'cc',ok:true,quotas:[{name:'Credits',used:0,total:10,remaining:3.64,percent:36.4,isBalance:true,resetAt:'2030-12-31T09:25:00'}]}]},
       {provider:'chatgpt',name:'ChatGPT',ok:true,accounts:[{label:'chatgpt',ok:true,quotas:[{name:'Session (5h)',used:27,total:100,remaining:73,percent:true,resetAt:'2030-12-17T09:00:00'},{name:'Weekly',used:83,total:100,remaining:17,percent:true,resetAt:'2030-12-24T09:00:00'}]}]},
-      {provider:'opencode-go',name:'OpenCode Go',ok:false,message:'Unavailable',accounts:[{label:'go',ok:false,message:'Unavailable'}]},
+      {provider:'opencode-go',name:'OpenCode Go',ok:true,accounts:[{label:'go',ok:true,quotas:[{name:'Rolling',used:12,total:100,percent:true,resetAt:'2030-12-17T10:00:00'},{name:'Weekly',used:5,total:100,percent:true,resetAt:'2030-12-20T10:00:00'},{name:'Monthly',used:44,total:100,percent:true,resetAt:'2030-12-31T10:00:00'}]}]},
       {provider:'deepseek',name:'DeepSeek',ok:false,message:'Unavailable',accounts:[{label:'ds',ok:false,message:'Unavailable'}]},
       {provider:'openrouter',name:'OpenRouter',ok:false,message:'Key required',accounts:[]}
     ]};

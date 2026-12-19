@@ -3,6 +3,12 @@ import { accessToken, CHATGPT_CLI_VERSION } from "./providers/chatgpt.js";
 import { cooldownLeft } from "./credentials.js";
 
 const QUOTA_NAMES = { rolling: "Rolling", weekly: "Weekly", monthly: "Monthly" };
+export const COMMAND_CODE_CREDIT_LIMITS = { CommandCode: 10 };
+export function commandCodeCreditPercent(remaining, plan = "CommandCode", apiLimit) {
+  const max = Number.isFinite(Number(apiLimit)) && Number(apiLimit) > 0 ? Number(apiLimit) : COMMAND_CODE_CREDIT_LIMITS[plan] || COMMAND_CODE_CREDIT_LIMITS.CommandCode;
+  const amount = Number(remaining);
+  return Number.isFinite(amount) ? Math.min(100, Math.max(0, (amount / max) * 100)) : 0;
+}
 
 function authHeaders(row) {
   const secret = row?.data?.apiKey || row?.data?.accessToken;
@@ -62,17 +68,23 @@ async function commandCodeQuota(config, row) {
   if (!credits.ok) {
     return { provider: "commandcode", ok: false, plan: "Command Code", message: `Credits API error (${credits.status}).` };
   }
-  const creditsBody = await credits.json();
-  const subsBody = subs.ok ? await subs.json() : {};
-  const planId = subsBody?.data?.planId || "Command Code";
+  const [whoamiBody, creditsBody, subsBody] = await Promise.all([
+    whoami.ok ? whoami.json() : {},
+    credits.json(),
+    subs.ok ? subs.json() : {},
+  ]);
+  const planId = subsBody?.data?.planId || whoamiBody?.data?.planId || "Command Code";
+  const planMax = Number(whoamiBody?.data?.creditLimit ?? whoamiBody?.data?.creditsLimit ?? subsBody?.data?.creditLimit ?? subsBody?.data?.creditsLimit);
+  const maxCredits = Number.isFinite(planMax) && planMax > 0 ? planMax : COMMAND_CODE_CREDIT_LIMITS.CommandCode;
   const c = creditsBody?.credits || {};
   const remaining = num(c.monthlyCredits) + num(c.purchasedCredits) + num(c.freeCredits);
   const quotas = [
     {
       name: "Credits",
       used: 0,
-      total: remaining,
+      total: maxCredits,
       remaining,
+      percent: commandCodeCreditPercent(remaining, planId, maxCredits),
       resetAt: resetTime(subsBody?.data?.currentPeriodEnd),
       isBalance: true,
     },

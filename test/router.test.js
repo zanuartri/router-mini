@@ -13,7 +13,7 @@ import { openDb, setCombo, upsertProvider } from "../src/db.js";
 import { cooldownLeft, markCooldown, markModelCooldown, modelCooldownLeft, resetCooldowns, withAccounts } from "../src/credentials.js";
 import { UpstreamError } from "../src/errors.js";
 import { clientLabel } from "../src/events.js";
-import { getQuota, quotaForAccount } from "../src/usage.js";
+import { getQuota, quotaForAccount, commandCodeCreditPercent } from "../src/usage.js";
 import { MODEL_CATALOG, PROVIDERS, parseModelRef } from "../src/catalog.js";
 import { addCustomModel, enabledModels, loadCustomModels } from "../src/providerAdmin.js";
 import { saveTokens } from "../src/providers/chatgpt.js";
@@ -825,6 +825,13 @@ test("enabled models drive the Combo picker, are seeded from existing combos, an
     router.db.prepare("DELETE FROM providers WHERE name IN ('ds-bad', 'ds-gone')").run();
     resetCooldowns();
   }
+});
+
+test("Command Code credit meter uses the plan limit and clamps remaining balance", () => {
+  assert.equal(commandCodeCreditPercent(3.64), 36.4);
+  assert.equal(commandCodeCreditPercent(6.19), 61.9);
+  assert.equal(commandCodeCreditPercent(12), 100);
+  assert.equal(commandCodeCreditPercent(5, "CommandCode", 20), 25);
 });
 
 test("quota is checked for every account; a failing account does not hide the others", async () => {

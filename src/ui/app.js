@@ -165,7 +165,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (form.matches("form[data-chatgpt-connect]")) {
       event.preventDefault();
       // Open a blank popup synchronously; redirect only to the trusted auth origin below.
-      const popup = window.open(new URL("/dashboard/providers", location.origin), "router-mini-chatgpt-login");
+      const popup = window.open("/dashboard/providers", "router-mini-chatgpt-login");
       const label = new FormData(form).get("label") || "chatgpt";
       const trusted = (value) => {
         try {
@@ -379,6 +379,11 @@ function quotaText(q) {
   return `${n(q.used)} / ${n(q.total)} used`;
 }
 
+function absoluteResetText(value) {
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? `Resets ${new Date(time).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}` : "";
+}
+
 function resetText(value, now = Date.now()) {
   const time = Date.parse(value);
   if (!Number.isFinite(time) || time <= now) return "";
@@ -446,12 +451,15 @@ async function loadQuotas(refresh) {
     row.append(el("b", { textContent: label }));
     if (!account.ok) { row.append(el("small", { textContent: account.message || "Unavailable" })); return row; }
     const quotas = account.quotas || [];
-    const quota = quotas.find((item) => item.isBalance) || quotas.reduce((best, item) => !best || item.used / (item.total || 1) > best.used / (best.total || 1) ? item : best, null);
-    if (!quota) { row.append(el("small", { textContent: "No quota data." })); return row; }
-    const { text, empty } = quotaDisplayText(quota);
-    const line = el("div", { className: "quota-account-window" }, el("small", { className: empty ? "quota-empty" : "", textContent: text }));
-    if (quota.total > 0) line.append(el("meter", { max: quota.total, value: quota.isBalance ? quota.remaining : quota.used, "aria-label": `${label} ${quota.name}: ${quotaText(quota)}` }));
-    row.append(line);
+    if (!quotas.length) { row.append(el("small", { textContent: "No quota data." })); return row; }
+    const windows = quotas.length > 1 && quotas.every((item) => item.percent) ? quotas : [quotas.find((item) => item.isBalance) || quotas.reduce((best, item) => !best || item.used / (item.total || 1) > best.used / (best.total || 1) ? item : best, null)];
+    for (const quota of windows) {
+      const { text, empty } = quotaDisplayText(quota);
+      const windowText = windows.length > 1 ? `${quota.name} · ${quota.used}% used${absoluteResetText(quota.resetAt) ? ` · ${absoluteResetText(quota.resetAt)}` : ""}` : text;
+      const line = el("div", { className: "quota-account-window" }, el("small", { className: empty ? "quota-empty" : "", textContent: windowText }));
+      if (quota.total > 0) line.append(el("meter", { max: quota.total, value: quota.isBalance ? quota.remaining : quota.used, "aria-label": `${label} ${quota.name}: ${quotaText(quota)}` }));
+      row.append(line);
+    }
     return row;
   });
   const withAccounts = (node, quota) => { node.append(...accountRows(quota.accounts || [])); return node; };
@@ -464,18 +472,31 @@ async function loadQuotas(refresh) {
   for (const grid of grids) {
     grid.removeAttribute("aria-busy");
     if (grid.closest(".usage-quota")) {
-      const providers = ["commandcode", "opencode-go", "deepseek", "openrouter"];
+      const providers = ["commandcode", "opencode-go", "deepseek", "openrouter", "chatgpt"];
       grid.replaceChildren(...providers.map((provider) => {
         const quota = quotas.find((item) => item.provider === provider);
         const account = quota?.accounts?.find((item) => item.ok) || quota?.accounts?.[0];
         const q = account?.quotas?.find((item) => item.isBalance) || account?.quotas?.reduce((best, item) => !best || item.used / (item.total || 1) > best.used / (best.total || 1) ? item : best, null);
         const status = account?.ok ? "Connected" : provider === "openrouter" && !account ? "Key required" : account?.message || "Unavailable";
+        const windows = account?.ok && account.quotas?.length > 1 && account.quotas.every((item) => item.percent) ? account.quotas : null;
         const display = q && account?.ok ? quotaDisplayText(q) : null;
         const value = display?.text.split(" · Resets")[0] || "Unavailable";
         const reset = display && display.text !== value ? display.text.slice(value.length + 3) : "";
-        const node = el("article", { className: `quota-card usage-quota-card${display?.empty ? " is-empty" : ""}${!account?.ok ? " is-unavailable" : ""}` }, el("h3", { textContent: quota?.name || provider }), el("small", { textContent: `${q?.name || "Credits"} · ${status}` }), el("strong", { textContent: value, title: display?.text || value }));
-        if (q?.total > 0) node.append(el("meter", { max: q.total, value: q.isBalance ? q.remaining : q.used, "aria-label": `${quota.name}: ${quotaDisplayText(q).text}` }));
-        if (reset) node.append(el("small", { className: "quota-reset", textContent: reset, title: reset }));
+        const node = el("article", { className: `quota-card usage-quota-card${display?.empty ? " is-empty" : ""}${windows ? " has-windows" : ""}${!account?.ok ? " is-unavailable" : ""}` }, el("h3", { textContent: quota?.name || provider }), el("small", { textContent: windows ? status : `${q?.name || "Credits"} · ${status}` }));
+        if (windows) {
+          for (const window of windows) {
+            const text = quotaDisplayText(window).text;
+            const reset = absoluteResetText(window.resetAt);
+            const line = el("div", { className: "usage-quota-window" }, el("small", { textContent: `${window.name} · ${window.used}% used` }));
+            if (window.total > 0) line.append(el("meter", { max: window.total, value: window.used, "aria-label": `${window.name}: ${text}` }));
+            if (reset) line.append(el("small", { className: "quota-reset", textContent: reset, title: reset }));
+            node.append(line);
+          }
+        } else {
+          node.append(el("strong", { textContent: value, title: display?.text || value }));
+          if (q?.total > 0) node.append(el("meter", { max: q.total, value: q.isBalance ? q.remaining : q.used, "aria-label": `${quota.name}: ${quotaDisplayText(q).text}` }));
+          if (reset) node.append(el("small", { className: "quota-reset", textContent: reset, title: reset }));
+        }
         return node;
       }));
     } else grid.replaceChildren(...quotas.map(card));

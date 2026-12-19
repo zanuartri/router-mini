@@ -666,7 +666,7 @@ function usagePage(db, res, host) {
     .sort((a, b) => b.requests - a.requests)
     .map(
       (g) =>
-        `<div class="row usage-group-row" role="row"><span role="cell"><b>${esc(providerName(g.provider))} · ${esc(g.model)}</b></span><span role="cell">${g.requests}</span><span role="cell">${compact(g.tokens)}</span><span role="cell">${g.failed}</span></div>`,
+        `<div class="row usage-group-row" role="row"><span role="cell"><b>${esc(providerName(g.provider))} · <wbr>${esc(g.model)}</b></span><span role="cell">${g.requests}</span><span role="cell">${compact(g.tokens)}</span><span role="cell">${g.failed}</span></div>`,
     )
     .join("");
   const recent = recentUsage(db, 50)

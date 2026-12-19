@@ -32,10 +32,10 @@ function initSelects(root = document) {
     item.querySelector(".select-trigger")?.setAttribute("aria-expanded", "false");
   });
   root.querySelectorAll(".custom-select").forEach((select) => {
-    if (select.dataset.initialized) return;
-    select.dataset.initialized = "true";
     const trigger = select.querySelector(".select-trigger"), menu = select.querySelector(".select-menu");
     if (!trigger || !menu) return;
+    if (select.dataset.initialized) return;
+    select.dataset.initialized = "true";
     const options = () => [...menu.querySelectorAll('[role="option"]')].filter((option) => !option.disabled && option.getAttribute("aria-disabled") !== "true");
     const value = () => select.dataset.value || "";
     const pick = (option) => {
@@ -84,7 +84,6 @@ function initSelects(root = document) {
 document.addEventListener("DOMContentLoaded", () => {
   const $ = (selector) => document.querySelector(selector);
   applyTheme(document.documentElement.dataset.theme);
-  initSelects();
   let modelSaveTimer;
   let modelSaveRequest = Promise.resolve();
   document.addEventListener("change", (event) => {
@@ -136,6 +135,12 @@ document.addEventListener("DOMContentLoaded", () => {
       store.set("router-mini-theme", target.dataset.themeChoice);
     }
     if (target.dataset.open) document.getElementById(target.dataset.open).showModal();
+    if (target.dataset.comboRename) {
+      const name = prompt(`Rename combo "${target.dataset.comboRename}"`, target.dataset.comboRename)?.trim();
+      if (name && name !== target.dataset.comboRename) {
+        fetch("/dashboard/combos", { method: "POST", body: new URLSearchParams({ action: "rename", name: target.dataset.comboRename, newName: name }) }).then((response) => { if (response.ok) location.reload(); });
+      }
+    }
     if (target.dataset.copyKey) navigator.clipboard.writeText(target.dataset.copyKey).then(() => { target.textContent = "Copied"; }).catch(() => { target.textContent = "Copy failed"; });
     if (target.dataset.comboDelete) target.closest(".combo-card")?.querySelector("form[data-confirm]")?.requestSubmit();
     if (target.dataset.providerAdd) {
@@ -225,6 +230,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 
+  initSelects();
   document.querySelectorAll(".route-picker").forEach(routePicker);
   document.addEventListener("click", testClick);
   if ($(".quota-grid") || $("[data-account-quota],[data-quota]")) {
@@ -257,7 +263,7 @@ function routePicker(root) {
   function render(focusIndex) {
     field.value = routes.join("\n");
     for (const box of boxes) box.checked = routes.includes(box.dataset.route);
-    for (const option of select?.options || []) option.disabled = routes.includes(option.value);
+    for (const option of menu?.querySelectorAll('[role="option"]') || []) option.disabled = routes.includes(option.dataset.value);
     list.replaceChildren(
       ...routes.map((route, i) => {
         const li = el("li", { className: "seat-row" });
@@ -266,7 +272,7 @@ function routePicker(root) {
         const box = boxes.find((item) => item.dataset.route.split("@")[0] === baseRoute);
         const account = route.includes("@") ? `@${route.split("@").at(-1)}` : "Any account";
         const modelId = route.split("/").slice(1).join("/").split("@")[0];
-        li.append(grip, el("span", { className: "num", textContent: String(i + 1) }), el("span", { className: "seat-name" }, el("b", { textContent: box?.dataset.label || modelId }), el("small", { textContent: box?.dataset.provider || route.split("/")[0] })), el("span", { className: "seat-account", textContent: account }), button("Remove", `Remove ${route}`, () => { routes.splice(i, 1); render(); }));
+        li.append(grip, el("span", { className: "num", textContent: String(i + 1) }), el("span", { className: "seat-name" }, el("b", { textContent: modelId }), el("small", { textContent: box?.dataset.provider || route.split("/")[0] })), el("span", { className: "seat-account", textContent: account }), button("Remove", `Remove ${route}`, () => { routes.splice(i, 1); render(); }));
         grip.addEventListener("dragstart", (event) => { dragFrom = i; li.classList.add("dragging"); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", route); });
         li.addEventListener("dragend", () => li.classList.remove("dragging"));
         li.addEventListener("dragover", (event) => { event.preventDefault(); li.classList.add("over"); });
@@ -280,19 +286,26 @@ function routePicker(root) {
       (buttons?.[focusIndex === 0 ? 1 : 0] || buttons?.[0])?.focus();
     }
   }
-  const select = root.querySelector(".seat-model");
-  if (select) {
-    const options = boxes.map((box) => {
-      const option = el("option", { value: box.dataset.route, textContent: `${box.dataset.label} · ${box.dataset.provider}` });
-      if (routes.includes(box.dataset.route)) option.disabled = true;
+  const select = root.querySelector(".seat-model"), menu = select?.querySelector(".select-menu");
+  if (select && menu) {
+    menu.replaceChildren(...boxes.map((box) => {
+      const option = el("button", { type: "button", role: "option", textContent: `${box.dataset.route.split("/").slice(1).join("/").split("@")[0]} · ${box.dataset.provider}` });
+      option.dataset.value = box.dataset.route;
+      option.disabled = routes.includes(box.dataset.route);
       return option;
-    });
-    select.append(...options);
+    }));
+    menu.querySelectorAll('[role="option"]').forEach((option) => { option.tabIndex = -1; });
+    const trigger = select.querySelector(".select-trigger");
+    const placeholder = trigger.textContent;
+    select.addEventListener("change", () => { trigger.textContent = placeholder; });
     root.querySelector(".seat-add-button").addEventListener("click", () => {
-      if (!select.value || routes.includes(select.value)) return;
-      routes.push(select.value);
-      for (const option of select.options) option.disabled = routes.includes(option.value);
-      select.value = "";
+      const route = select.dataset.value;
+      if (!route || routes.includes(route)) return;
+      routes.push(route);
+      select.dataset.value = "";
+      const hidden = select.querySelector('input[type="hidden"]');
+      if (hidden) hidden.value = "";
+      select.querySelector(".select-trigger").textContent = "Choose an enabled model";
       render();
     });
   }
@@ -320,6 +333,16 @@ function routePicker(root) {
   // Enter in the filter must not submit the form.
   filter?.addEventListener("keydown", (event) => { if (event.key === "Enter") event.preventDefault(); });
   render();
+  const form = root.closest("form");
+  if (form?.querySelector('input[name="name"]')?.value) {
+    let timer;
+    const save = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => fetch(form.action, { method: "POST", body: new FormData(form) }), 250);
+    };
+    root.addEventListener("click", (event) => { if (event.target.closest(".seat-row button, .seat-add-button")) save(); });
+    list.addEventListener("drop", save);
+  }
 }
 
 // Provider "Test key" / "Test" buttons: one POST per click, result shown next to the button.

@@ -690,8 +690,7 @@ function usagePage(db, res, host) {
 
 const seatInfo = (seat) => {
   const ref = parseModelRef(seat);
-  const label = ref && MODEL_CATALOG[ref.provider]?.find(([model]) => model === ref.model)?.[1];
-  return { model: label || ref?.model.split("/").at(-1) || seat, provider: providerName(ref?.provider) };
+  return { model: ref?.model || seat, provider: providerName(ref?.provider) };
 };
 // Route picker: the ordered list is built by app.js from the hidden "models" field (one route per line);
 // the pool lists every catalog model per provider, and per account for providers with several accounts.
@@ -719,7 +718,15 @@ function combosPage(db, res, method, rawBody, host) {
     const params = new URLSearchParams(rawBody || "");
     const name = (params.get("name") || "").trim();
     try {
-      if (params.get("action") === "delete") {
+      if (params.get("action") === "rename") {
+        const newName = (params.get("newName") || "").trim();
+        if (!name || !newName) throw new Error("Combo name is required.");
+        if (listCombos(db).some((combo) => combo.name === newName && combo.name !== name)) throw new Error(`A combo named ${newName} already exists.`);
+        const combo = getCombo(db, name);
+        if (!combo) throw new Error(`Combo ${name} was not found.`);
+        db.prepare("UPDATE combos SET name = ?, updated_at = ? WHERE id = ?").run(newName, new Date().toISOString(), combo.id);
+        flash = { ok: true, message: `Renamed combo ${name} to ${newName}.` };
+      } else if (params.get("action") === "delete") {
         if (name) deleteCombo(db, name);
         flash = { ok: true, message: `Deleted combo ${name}.` };
       } else {
@@ -743,7 +750,7 @@ function combosPage(db, res, method, rawBody, host) {
     .sort((a, b) => Number(b.name === "default") - Number(a.name === "default") || a.name.localeCompare(b.name))
     .map((combo, index) => {
       const name = esc(combo.name);
-      return `<details class="combo-card" name="combo-list"${index === 0 ? " open" : ""}><summary class="combo-summary"><span class="combo-chevron" aria-hidden="true">▸</span><span class="combo-title"><b>${name}</b><small>${combo.models.length} ${combo.models.length === 1 ? "seat" : "seats"} · ${esc(combo.models.map((seat) => { const info = seatInfo(seat); return `${info.model}${seat.includes("@") ? `@${seat.split("@").at(-1)}` : ""}`; }).join(" → "))}</small></span></summary><div class="expand"><form method="post" action="/dashboard/combos"><input type="hidden" name="name" value="${name}">${modelOrder(db, combo.models)}</form><form method="post" action="/dashboard/combos" data-confirm="Delete combo ${name}"><input type="hidden" name="name" value="${name}"><input type="hidden" name="action" value="delete"><button class="danger combo-delete">Delete combo</button></form></div></details>`;
+      return `<details class="combo-card" name="combo-list"${index === 0 ? " open" : ""}><summary class="combo-summary"><span class="combo-chevron" aria-hidden="true">▸</span><span class="combo-title"><b>${name}</b><small>${combo.models.length} ${combo.models.length === 1 ? "seat" : "seats"} · ${esc(combo.models.map((seat) => { const info = seatInfo(seat); return `${info.model}${seat.includes("@") ? `@${seat.split("@").at(-1)}` : ""}`; }).join(" → "))}</small></span><button type="button" class="combo-rename" data-combo-rename="${name}">Rename</button></summary><div class="expand"><form method="post" action="/dashboard/combos"><input type="hidden" name="name" value="${name}">${modelOrder(db, combo.models)}</form><form method="post" action="/dashboard/combos" data-confirm="Delete combo ${name}"><input type="hidden" name="name" value="${name}"><input type="hidden" name="action" value="delete"><button class="danger combo-delete">Delete combo</button></form></div></details>`;
     })
     .join("");
   const body = `${pageTop("Combo", "Each combo is an ordered list of model seats.")}

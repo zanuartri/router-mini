@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { createApiKey, getDashboardSession, isValidPassword, listApiKeys, revokeApiKey, signSession } from "./auth.js";
-import { deleteCombo, deleteProvider, getMeta, listCombos, listProviders, recentUsage, setCombo, setMeta, setProviderActive, usageSince } from "./db.js";
+import { deleteCombo, deleteProvider, getCombo, getMeta, listCombos, listProviders, recentUsage, setCombo, setMeta, setProviderActive, usageSince } from "./db.js";
 import { MODEL_CATALOG, PROVIDERS, parseModelRef } from "./catalog.js";
 import { QUOTA_PROVIDERS, allQuotas, getQuota } from "./usage.js";
 import { API_KEY_PROVIDERS, MANAGED_PROVIDERS, addCustomModel, assertManagedProvider, enabledModels, removeProviderApiKey, setProviderApiKey, setProviderEnabledModels } from "./providerAdmin.js";
@@ -85,7 +85,7 @@ const THEME_OPTIONS = [
   .map(([id, label]) => `<button type="button" class="theme-option" data-theme-choice="${id}"><span class="swatch" aria-hidden="true"></span>${label}</button>`)
   .join("");
 
-const DIALOGS = `<dialog id="themes" aria-labelledby="theme-title"><form method="dialog"><h2 id="theme-title">Appearance</h2><div class="theme-options" role="group" aria-label="Theme options">${THEME_OPTIONS}</div><div class="actions"><button class="primary">Done</button></div></form></dialog><dialog id="confirm-dialog" aria-labelledby="confirm-title"><form method="dialog"><h2 id="confirm-title"></h2><p>Clients using this configuration will lose access.</p><div class="actions"><button value="cancel">Cancel</button><button class="primary" value="ok">Confirm</button></div></form></dialog>`;
+const DIALOGS = `<dialog id="themes" aria-labelledby="theme-title"><form method="dialog"><h2 id="theme-title">Appearance</h2><div class="theme-options" role="group" aria-label="Theme options">${THEME_OPTIONS}</div><div class="actions"><button class="primary">Done</button></div></form></dialog><dialog id="confirm-dialog" class="key-dialog" aria-labelledby="confirm-title"><form method="dialog"><h2 id="confirm-title"></h2><p id="confirm-text"></p><div class="actions"><button value="cancel">Cancel</button><button class="primary" value="ok">Confirm</button></div></form></dialog>`;
 
 function page(title, body, { current, flash, head = "" } = {}) {
   const signedIn = Boolean(current);
@@ -521,7 +521,7 @@ function renderProviderDetails(id, rows, quotaOn, db) {
       ? `<form method="post" action="/dashboard/providers/toggle"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="active" value="${anyActive ? "0" : "1"}"><button>${anyActive ? "Disable provider" : "Enable provider"}</button></form>`
       : "";
     const accountsContent = matching.length || oauth ? accounts : `<p class="empty-accounts">API key · No accounts yet</p><p class="no-account-note">No account connected. Add an API key to load this provider's models and enable them for Combo.</p>`;
-    const addForm = oauth ? "" : `<div class="account-form" hidden><form class="account-add" method="post" action="/dashboard/providers/key"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><label>Label<input name="label" required maxlength="40" placeholder="e.g. cmc2"></label><label>API key<input type="password" name="key" required placeholder="Paste key" autocomplete="new-password"></label><button class="primary">Add account</button></form></div>`;
+    const addForm = oauth ? "" : `<div class="account-form" hidden><form class="account-add" method="post" action="/dashboard/providers/key"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><label>Label<input name="label" required maxlength="40" placeholder="e.g. cmc2"></label><label>API key<input type="password" name="key" required placeholder="Paste key" autocomplete="new-password"></label><button type="reset" data-provider-cancel>Cancel</button><button class="primary">Add account</button></form></div>`;
     const bodyQuota = `${quotaOn ? `<span data-quota="${id}" class="skeleton sk-inline" aria-label="Loading quota"></span>` : `<span data-quota="${id}">off</span>`}`;
     const headerAdd = oauth ? "" : `<button class="pc-add" type="button" data-provider-add="${id}" aria-expanded="false">Add account</button>`;
     const header = `<header class="pc-head"><div class="pc-title"><b class="pc-title-text">${oauth ? "ChatGPT" : name}</b><small class="pc-subtitle">${subtitle}</small></div>${headerAdd}${bodyQuota}</header>`;
@@ -646,15 +646,24 @@ async function playgroundChat(ctx, req, res, rawBody) {
 
 const compact = (n) => new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(n);
 
+// Every hour is a focusable column, so hover, keyboard focus and tap all open the same CSS tooltip.
 function lineChart(title, values, labels, unit) {
   const max = Math.max(...values) || 1;
   const x = (i) => (i / (values.length - 1)) * 100;
   const y = (v) => 5 + (1 - v / max) * 90;
-  const summary = values.map((v, i) => (v ? `${labels[i]}: ${v}${unit}` : "")).filter(Boolean).join(", ") || "no data";
-  const guides = ["0", "50", "100"].map((t) => `<i class="guide" style="top:${t}%"></i>`).join("");
+  const ticks = [max, max / 2, 0];
+  const guides = ticks.map((t) => `<i class="guide" style="top:${y(t)}%"></i><span class="y-tick" style="top:${y(t)}%">${compact(t)}${unit === "%" ? "%" : ""}</span>`).join("");
   const line = values.map((v, i) => `${x(i)},${y(v)}`).join(" ");
   const dots = values.map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="0.65"/>`).join("");
-  return `<figure class="chart"><figcaption><h2>${title}</h2></figcaption><div class="plot" role="img" aria-label="${title} by hour. ${summary}"><div class="plot-area" aria-hidden="true">${guides}<svg viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="${line}"/>${dots}</svg></div><div class="x-axis" aria-hidden="true"><span>24h ago</span><span>now</span></div></div></figure>`;
+  const points = values
+    .map((v, i) => {
+      const next = `${String((Number(labels[i].slice(0, 2)) + 1) % 24).padStart(2, "0")}${labels[i].slice(2)}`;
+      const tip = `${labels[i]}–${next} · ${unit === "%" ? `${v}%` : `${v.toLocaleString("en-US")} ${unit}`}`;
+      return `<span class="point${i < 6 ? " start" : i > 17 ? " end" : ""}" style="left:${x(i)}%" tabindex="0" role="img" aria-label="${tip}" data-tip="${tip}"><i style="top:${y(v)}%"></i></span>`;
+    })
+    .join("");
+  const hours = [0, 6, 12, 18, 23].map((i) => `<span style="left:${x(i)}%">${labels[i]}</span>`).join("");
+  return `<figure class="chart line-chart"><figcaption><h2>${title}</h2></figcaption><div class="plot" role="group" aria-label="${title} by hour"><div class="plot-area">${guides}<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points="${line}"/>${dots}</svg>${points}</div><div class="x-axis" aria-hidden="true">${hours}</div></div></figure>`;
 }
 
 function usagePage(db, res, host) {
@@ -706,7 +715,7 @@ function usagePage(db, res, host) {
   const errorRates = buckets.map((b) => percent(b.failed, b.requests));
   const body = `<div class="usage-page"><div class="top page-top usage-page-top"><h1>Usage</h1><p>Last 24 hours, hourly, local time</p></div>
   <div class="metrics usage-metrics" aria-label="Usage totals"><div class="metric"><small>Tokens</small><b>${compact(total("tokens"))}</b><small>input and output</small></div><div class="metric"><small>Requests</small><b>${requests}</b><small>every fallback attempt counts</small></div><div class="metric"><small>Error rate</small><b>${percent(failed, requests)}%</b><small>${failed} failed requests</small></div></div>
-  <div class="charts usage-charts">${lineChart("Tokens over time", buckets.map((b) => b.tokens), labels, "")}${lineChart("Requests over time", buckets.map((b) => b.requests), labels, "")}<figure class="chart"><figcaption><h2>Requests by provider</h2></figcaption><ol class="provider-bars">${bars}</ol></figure>${lineChart("Error rate over time (%)", errorRates, labels, "%")}</div>
+  <div class="charts usage-charts">${lineChart("Tokens over time", buckets.map((b) => b.tokens), labels, "tokens")}${lineChart("Requests over time", buckets.map((b) => b.requests), labels, "requests")}<figure class="chart"><figcaption><h2>Requests by provider</h2></figcaption><ol class="provider-bars">${bars}</ol></figure>${lineChart("Error rate over time (%)", errorRates, labels, "%")}</div>
   <section class="quota-section dashboard-quota usage-quota"><h2 class="usage-section-title">Provider limits &amp; balances</h2>${quotaSettingsForm(db)}${quotaGrid(db)}</section>
   <section class="usage-section"><div class="usage-table" role="table" aria-label="Usage by provider and model"><h2 class="usage-section-title">Provider and model</h2><div class="row labels" role="row"><span role="columnheader">Provider / model</span><span role="columnheader">Requests</span><span role="columnheader">Tokens</span><span role="columnheader">Errors</span></div>${groupRows || `<p class="empty">No requests in the last 24 hours.</p>`}</div></section>
   <section class="usage-section"><div class="panel usage-recent"><h2 class="usage-section-title">Recent requests</h2><p class="usage-recent-note">Last 50. Select a row for endpoint, duration, date and error message.</p>${recent || `<p class="empty">No requests yet.</p>`}</div></section>
@@ -782,6 +791,7 @@ function combosPage(db, res, method, rawBody, host) {
   const body = `${pageTop("Combo", "Each combo is an ordered list of model seats.")}
   <div class="combo-cards">${combos || `<p class="empty">No combos yet.</p>`}</div>
   <button type="button" class="new-combo-trigger" data-open="new-combo">+ New combo</button>
+  <dialog id="rename-combo" class="key-dialog" aria-labelledby="rename-combo-title"><form method="post" action="/dashboard/combos"><h2 id="rename-combo-title">Rename combo</h2><input type="hidden" name="action" value="rename"><input type="hidden" name="name"><label>Combo name <input name="newName" required></label><div class="actions"><button formmethod="dialog" formnovalidate>Cancel</button><button class="primary">Rename</button></div></form></dialog>
   <dialog id="new-combo" aria-labelledby="new-combo-title"><form method="post" action="/dashboard/combos"><h2 id="new-combo-title">Create combo</h2><label>Combo name <input name="name" required></label>${modelOrder(db, [])}<div class="actions"><button formmethod="dialog" formnovalidate>Cancel</button><button class="primary">Create</button></div></form></dialog>`;
   return sendHtml(res, 200, page("Combo", body, { current: "/dashboard/combos", host, flash }));
 }
@@ -801,7 +811,7 @@ function keysPage(db, res, method, rawBody, host) {
   const rows = listApiKeys(db)
     .map((row) => {
       const action = row.active
-        ? `<p>Revoking stops this client immediately.</p><form method="post" action="/dashboard/keys" data-confirm="Revoke key"><input type="hidden" name="action" value="revoke"><input type="hidden" name="id" value="${esc(row.id)}"><button class="danger">Revoke key</button></form>`
+        ? `<p>Revoking stops this client immediately.</p><form method="post" action="/dashboard/keys" data-confirm="Revoke key" data-confirm-text="Clients using this key will lose access."><input type="hidden" name="action" value="revoke"><input type="hidden" name="id" value="${esc(row.id)}"><button class="danger">Revoke key</button></form>`
         : "<p>This key has been revoked.</p>";
       return `<details><summary class="row key-row"><span class="key-chevron" aria-hidden="true">▸</span><span class="key-name"><b>${esc(row.name)}</b><small>${esc(row.prefix)}</small></span><span class="key-status ${row.active ? "active" : "revoked"}">${row.active ? "Active" : "Revoked"}</span><span class="key-date">Created ${esc(new Date(row.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }))}</span></summary><div class="expand">${action}</div></details>`;
     })

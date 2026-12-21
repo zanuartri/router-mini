@@ -117,6 +117,19 @@ document.addEventListener("DOMContentLoaded", () => {
     for (const row of filter.closest(".provider-card").querySelectorAll(".mrow")) row.hidden = !row.dataset.modelSearch.includes(query);
   });
 
+  const closeAddForm = (form) => {
+    form.querySelector('input[name="label"]').value = "";
+    form.querySelector('input[name="key"]').value = "";
+    form.hidden = true;
+    const opener = form.closest(".provider-card").querySelector("[data-provider-add]");
+    opener.setAttribute("aria-expanded", "false");
+    opener.focus();
+  };
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
+    document.querySelectorAll(".account-form:not([hidden])").forEach(closeAddForm);
+  });
+
   document.addEventListener("click", (event) => {
     const accountRow = event.target.closest(".account-row[data-test-account]");
     if (accountRow) {
@@ -139,21 +152,24 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     if (target.dataset.open) document.getElementById(target.dataset.open).showModal();
     if (target.dataset.comboRename) {
-      const name = prompt(`Rename combo "${target.dataset.comboRename}"`, target.dataset.comboRename)?.trim();
-      if (name && name !== target.dataset.comboRename) {
-        fetch("/dashboard/combos", { method: "POST", body: new URLSearchParams({ action: "rename", name: target.dataset.comboRename, newName: name }) }).then((response) => { if (response.ok) location.reload(); });
-      }
+      event.preventDefault(); // the button sits in <summary>; do not toggle the card
+      const dialog = $("#rename-combo");
+      const { name, newName } = dialog.querySelector("form").elements;
+      name.value = newName.value = target.dataset.comboRename;
+      dialog.showModal();
+      newName.select();
     }
     if (target.dataset.copyKey) navigator.clipboard.writeText(target.dataset.copyKey).then(() => { target.textContent = "Copied"; }).catch(() => { target.textContent = "Copy failed"; });
     if (target.dataset.comboDelete) target.closest(".combo-card")?.querySelector("form[data-confirm]")?.requestSubmit();
     if (target.dataset.providerAdd) {
       const form = target.closest(".provider-card")?.querySelector(".account-form");
-      if (form) {
-        form.hidden = !form.hidden;
-        target.setAttribute("aria-expanded", String(!form.hidden));
-        if (!form.hidden) form.querySelector('input[name="label"]')?.focus();
-      }
+      if (form?.hidden) {
+        form.hidden = false;
+        target.setAttribute("aria-expanded", "true");
+        form.querySelector('input[name="label"]')?.focus();
+      } else if (form) closeAddForm(form);
     }
+    if ("providerCancel" in target.dataset) closeAddForm(target.closest(".account-form"));
     if (target.id === "key-visibility") {
       const input = $("#secret");
       const show = input.type === "password";
@@ -198,6 +214,7 @@ document.addEventListener("DOMContentLoaded", () => {
     event.preventDefault();
     const dialog = $("#confirm-dialog");
     $("#confirm-title").textContent = form.dataset.confirm;
+    $("#confirm-text").textContent = form.dataset.confirmText || "This cannot be undone.";
     dialog.returnValue = "";
     dialog.onclose = () => { if (dialog.returnValue === "ok") form.submit(); };
     dialog.showModal();
@@ -376,11 +393,13 @@ async function testClick(event) {
   if (account) params.set("account", account);
   button.disabled = true;
   out.textContent = "Testing…";
+  out.title = "";
   out.className = "test-out";
   try {
     const response = await fetch("/dashboard/providers/test", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: params });
     const result = await response.json();
     out.textContent = `${result.ok ? "✓" : "×"} ${result.message || ""}${result.ms ? ` · ${result.ms} ms` : ""}`;
+    out.title = out.textContent;
     out.className = `test-out ${result.ok ? "ok" : "bad"}`;
   } catch {
     out.textContent = "× Network error";

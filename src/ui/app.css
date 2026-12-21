@@ -513,3 +513,7 @@ dialog.app-dialog{box-sizing:border-box;width:min(460px,calc(100% - 32px));heigh
 .provider-card .account-row:has(.test-out:not(:empty)){height:auto;row-gap:6px;padding-block:8px}
 .provider-card .mgrid{align-items:start}
 .provider-card .mgrid .mrow:has(.test-out:not(:empty)){height:auto;row-gap:6px;padding-block:9px}
+/* Seat model names are never cut: they wrap and the row grows. */
+.combo-card .seat-row{height:auto}
+.combo-card .seat-name b{white-space:normal;overflow:visible;overflow-wrap:anywhere}
+@media(max-width:640px){.combo-card .seat-row{grid-template-columns:16px 20px minmax(0,1fr) fit-content(84px)}.combo-card .seat-account{min-width:0;white-space:normal;overflow-wrap:anywhere;border-radius:12px}}

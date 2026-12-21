@@ -26,7 +26,7 @@ try {
   db.close();
   run(["set","viewport","1280","900"]); run(["open",`http://127.0.0.1:${port}/dashboard`]);
   if (run(["snapshot","-i"]).includes('textbox "Password"')) { run(["fill",'input[name="password"]',"1234"]); run(["click","button.primary"]); await sleep(350); }
-  for (const width of [1080,850,620,390]) for (const theme of ["light","dark"]) {
+  for (const width of [1280,1080,850,620,390]) for (const theme of ["light","dark"]) {
     run(["set","viewport",String(width),"1200"]);
     run(["eval",`localStorage.setItem('router-mini-theme','${theme}');document.documentElement.dataset.theme='${theme}'`]);
     run(["open",`http://127.0.0.1:${port}/dashboard/usage`]); await sleep(500);
@@ -41,8 +41,8 @@ try {
       {provider:'commandcode',name:'Command Code',ok:true,accounts:[{label:'cc',ok:true,quotas:[{name:'Credits',used:0,total:10,remaining:3.64,percent:36.4,isBalance:true,resetAt:'2030-12-31T09:25:00'}]}]},
       {provider:'chatgpt',name:'ChatGPT',ok:true,accounts:[{label:'chatgpt',ok:true,quotas:[{name:'Session (5h)',used:27,total:100,remaining:73,percent:true,resetAt:'2030-12-17T09:00:00'},{name:'Weekly',used:83,total:100,remaining:17,percent:true,resetAt:'2030-12-24T09:00:00'}]}]},
       {provider:'opencode-go',name:'OpenCode Go',ok:true,accounts:[{label:'go',ok:true,quotas:[{name:'Rolling',used:12,total:100,percent:true,resetAt:'2030-12-17T10:00:00'},{name:'Weekly',used:5,total:100,percent:true,resetAt:'2030-12-20T10:00:00'},{name:'Monthly',used:44,total:100,percent:true,resetAt:'2030-12-31T10:00:00'}]}]},
-      {provider:'deepseek',name:'DeepSeek',ok:false,message:'Unavailable',accounts:[{label:'ds',ok:false,message:'Unavailable'}]},
-      {provider:'openrouter',name:'OpenRouter',ok:false,message:'Key required',accounts:[]}
+      {provider:'deepseek',name:'DeepSeek',ok:true,accounts:[{label:'ds',ok:true,quotas:[{name:'Balance',used:0,total:0,remaining:0.70,isBalance:true,currency:'USD'}]}]},
+      {provider:'openrouter',name:'OpenRouter',ok:true,accounts:[{label:'or',ok:true,quotas:[{name:'Credits',used:0,total:0,remaining:1.4,isBalance:true}]}]}
     ]};
     run(["network","route","**/dashboard/quotas*","--body",JSON.stringify(fixture)]);
     run(["reload"]); await sleep(500);

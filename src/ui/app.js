@@ -495,41 +495,7 @@ async function loadQuotas(refresh, provider = "all") {
   for (const grid of grids) {
     if (selectedQuota && !grid.querySelector(`[data-quota-provider="${provider}"]`)) continue;
     grid.removeAttribute("aria-busy");
-    if (grid.closest(".usage-quota")) {
-      const providers = ["commandcode", "opencode-go", "deepseek", "openrouter", "chatgpt"];
-      if (selectedQuota) providers.splice(0, providers.length, provider);
-      const cards = providers.map((provider) => {
-        const quota = quotas.find((item) => item.provider === provider);
-        const account = quota?.accounts?.find((item) => item.ok) || quota?.accounts?.[0];
-        const q = account?.quotas?.find((item) => item.isBalance) || account?.quotas?.reduce((best, item) => !best || item.used / (item.total || 1) > best.used / (best.total || 1) ? item : best, null);
-        const status = account?.ok ? "Connected" : provider === "openrouter" && !account ? "Key required" : account?.message || "Unavailable";
-        const windows = account?.ok && account.quotas?.length > 1 && account.quotas.every((item) => item.percent) ? account.quotas : null;
-        const display = q && account?.ok ? quotaDisplayText(q) : null;
-        const value = display?.text.split(" · Resets")[0] || "Unavailable";
-        const reset = display && display.text !== value ? display.text.slice(value.length + 3) : "";
-        const node = el("article", { className: `quota-card usage-quota-card${display?.empty ? " is-empty" : ""}${windows ? " has-windows" : ""}${!account?.ok ? " is-unavailable" : ""}`, dataset: { quotaProvider: provider } }, el("h3", { textContent: quota?.name || provider }), el("button", { type: "button", className: "quota-refresh", dataset: { quotaRefresh: provider }, "aria-label": `Refresh ${quota?.name || provider} balance`, title: `Refresh ${quota?.name || provider} balance`, textContent: "↻" }), el("small", { textContent: windows ? status : `${q?.name || "Credits"} · ${status}` }));
-        if (windows) {
-          for (const window of windows) {
-            const text = quotaDisplayText(window).text;
-            const reset = absoluteResetText(window.resetAt);
-            const line = el("div", { className: "usage-quota-window" }, el("small", { textContent: `${window.name} · ${window.used}% used` }));
-            if (window.total > 0) line.append(el("meter", { max: window.total, value: window.used, "aria-label": `${window.name}: ${text}` }));
-            if (reset) line.append(el("small", { className: "quota-reset", textContent: reset, title: reset }));
-            node.append(line);
-          }
-        } else {
-          node.append(el("strong", { textContent: value, title: display?.text || value }));
-          if (q?.total > 0) node.append(el("meter", { max: q.total, value: q.isBalance ? q.remaining : q.used, "aria-label": `${quota.name}: ${quotaDisplayText(q).text}` }));
-          if (reset) node.append(el("small", { className: "quota-reset", textContent: reset, title: reset }));
-        }
-        return node;
-      });
-      if (selectedQuota) {
-        const old = grid.querySelector(`[data-quota-provider="${provider}"]`);
-        const next = cards[0];
-        old?.replaceWith(next);
-      } else grid.replaceChildren(...cards);
-    } else if (selectedQuota) {
+    if (selectedQuota) {
       const old = grid.querySelector(`[data-quota-provider="${provider}"]`);
       if (old) old.replaceWith(card(selectedQuota));
     } else grid.replaceChildren(...quotas.map(card));

@@ -1065,3 +1065,22 @@ test("a 403 parks only that model on the account, a 401 parks the whole account"
     resetCooldowns();
   }
 });
+
+test("quota reset in epoch seconds is not read as January 1970; a plain balance has no total", async () => {
+  const original = globalThis.fetch;
+  const reset = Math.floor(Date.now() / 1000) + 3600;
+  globalThis.fetch = async (url) => new Response(JSON.stringify(String(url).includes("balance")
+    ? { balance_infos: [{ currency: "USD", total_balance: "5" }] }
+    : { usage: { weekly: { percent: 1, resetsAt: reset } } }));
+  try {
+    upsertProvider(router.db, "deepseek", "apiKey", { apiKey: "k" }, "epoch-ds");
+    upsertProvider(router.db, "opencode-go", "apiKey", { apiKey: "k" }, "epoch-go");
+    const go = await getQuota(router.db, createConfig({}), "opencode-go");
+    assert.equal(go.accounts.at(-1).quotas[0].resetAt, new Date(reset * 1000).toISOString());
+    const ds = await getQuota(router.db, createConfig({}), "deepseek");
+    assert.equal(ds.accounts.at(-1).quotas[0].total, null);
+  } finally {
+    globalThis.fetch = original;
+    router.db.prepare("DELETE FROM providers WHERE name IN ('epoch-ds', 'epoch-go')").run();
+  }
+});

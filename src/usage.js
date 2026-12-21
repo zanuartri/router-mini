@@ -22,7 +22,9 @@ function num(value) {
 
 function resetTime(value) {
   if (!value) return null;
-  const time = new Date(value);
+  // ChatGPT sends reset_at in epoch seconds; Date() would read that as milliseconds (January 1970).
+  const epoch = Number(value);
+  const time = new Date(Number.isFinite(epoch) ? (epoch < 1e12 ? epoch * 1000 : epoch) : value);
   return Number.isNaN(time.getTime()) ? null : time.toISOString();
 }
 
@@ -154,7 +156,7 @@ async function deepseekQuota(config, row) {
   const quotas = (json.balance_infos || []).map((item) => ({
     name: `Balance (${item.currency})`,
     used: 0,
-    total: num(item.total_balance),
+    total: null, // a balance has no limit, so no meter
     remaining: num(item.total_balance),
     isBalance: true,
     currency: item.currency,

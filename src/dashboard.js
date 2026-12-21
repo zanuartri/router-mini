@@ -646,15 +646,24 @@ async function playgroundChat(ctx, req, res, rawBody) {
 
 const compact = (n) => new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(n);
 
+// Every hour is a focusable column, so hover, keyboard focus and tap all open the same CSS tooltip.
 function lineChart(title, values, labels, unit) {
   const max = Math.max(...values) || 1;
   const x = (i) => (i / (values.length - 1)) * 100;
   const y = (v) => 5 + (1 - v / max) * 90;
-  const summary = values.map((v, i) => (v ? `${labels[i]}: ${v}${unit}` : "")).filter(Boolean).join(", ") || "no data";
-  const guides = ["0", "50", "100"].map((t) => `<i class="guide" style="top:${t}%"></i>`).join("");
+  const ticks = [max, max / 2, 0];
+  const guides = ticks.map((t) => `<i class="guide" style="top:${y(t)}%"></i><span class="y-tick" style="top:${y(t)}%">${compact(t)}${unit === "%" ? "%" : ""}</span>`).join("");
   const line = values.map((v, i) => `${x(i)},${y(v)}`).join(" ");
   const dots = values.map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="0.65"/>`).join("");
-  return `<figure class="chart"><figcaption><h2>${title}</h2></figcaption><div class="plot" role="img" aria-label="${title} by hour. ${summary}"><div class="plot-area" aria-hidden="true">${guides}<svg viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points="${line}"/>${dots}</svg></div><div class="x-axis" aria-hidden="true"><span>24h ago</span><span>now</span></div></div></figure>`;
+  const points = values
+    .map((v, i) => {
+      const next = `${String((Number(labels[i].slice(0, 2)) + 1) % 24).padStart(2, "0")}${labels[i].slice(2)}`;
+      const tip = `${labels[i]}–${next} · ${unit === "%" ? `${v}%` : `${v.toLocaleString("en-US")} ${unit}`}`;
+      return `<span class="point${i < 6 ? " start" : i > 17 ? " end" : ""}" style="left:${x(i)}%" tabindex="0" role="img" aria-label="${tip}" data-tip="${tip}"><i style="top:${y(v)}%"></i></span>`;
+    })
+    .join("");
+  const hours = [0, 6, 12, 18, 23].map((i) => `<span style="left:${x(i)}%">${labels[i]}</span>`).join("");
+  return `<figure class="chart line-chart"><figcaption><h2>${title}</h2></figcaption><div class="plot" role="group" aria-label="${title} by hour"><div class="plot-area">${guides}<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points="${line}"/>${dots}</svg>${points}</div><div class="x-axis" aria-hidden="true">${hours}</div></div></figure>`;
 }
 
 function usagePage(db, res, host) {
@@ -706,7 +715,7 @@ function usagePage(db, res, host) {
   const errorRates = buckets.map((b) => percent(b.failed, b.requests));
   const body = `<div class="usage-page"><div class="top page-top usage-page-top"><h1>Usage</h1><p>Last 24 hours, hourly, local time</p></div>
   <div class="metrics usage-metrics" aria-label="Usage totals"><div class="metric"><small>Tokens</small><b>${compact(total("tokens"))}</b><small>input and output</small></div><div class="metric"><small>Requests</small><b>${requests}</b><small>every fallback attempt counts</small></div><div class="metric"><small>Error rate</small><b>${percent(failed, requests)}%</b><small>${failed} failed requests</small></div></div>
-  <div class="charts usage-charts">${lineChart("Tokens over time", buckets.map((b) => b.tokens), labels, "")}${lineChart("Requests over time", buckets.map((b) => b.requests), labels, "")}<figure class="chart"><figcaption><h2>Requests by provider</h2></figcaption><ol class="provider-bars">${bars}</ol></figure>${lineChart("Error rate over time (%)", errorRates, labels, "%")}</div>
+  <div class="charts usage-charts">${lineChart("Tokens over time", buckets.map((b) => b.tokens), labels, "tokens")}${lineChart("Requests over time", buckets.map((b) => b.requests), labels, "requests")}<figure class="chart"><figcaption><h2>Requests by provider</h2></figcaption><ol class="provider-bars">${bars}</ol></figure>${lineChart("Error rate over time (%)", errorRates, labels, "%")}</div>
   <section class="quota-section dashboard-quota usage-quota"><h2 class="usage-section-title">Provider limits &amp; balances</h2>${quotaSettingsForm(db)}${quotaGrid(db)}</section>
   <section class="usage-section"><div class="usage-table" role="table" aria-label="Usage by provider and model"><h2 class="usage-section-title">Provider and model</h2><div class="row labels" role="row"><span role="columnheader">Provider / model</span><span role="columnheader">Requests</span><span role="columnheader">Tokens</span><span role="columnheader">Errors</span></div>${groupRows || `<p class="empty">No requests in the last 24 hours.</p>`}</div></section>
   <section class="usage-section"><div class="panel usage-recent"><h2 class="usage-section-title">Recent requests</h2><p class="usage-recent-note">Last 50. Select a row for endpoint, duration, date and error message.</p>${recent || `<p class="empty">No requests yet.</p>`}</div></section>

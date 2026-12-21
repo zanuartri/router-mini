@@ -133,6 +133,16 @@ before(async () => {
           error: { type: "usage_limit_reached", message: "Five hour limit reached", resets_at: Math.floor(resetAt / 1000) },
         });
       }
+      const mode = req.headers["chatgpt-account-id"];
+      if (mode === "fail-early" || mode === "cut-early" || mode === "hang-early" || mode === "fail-late") {
+        res.writeHead(200, { "Content-Type": "text/event-stream" });
+        const send = (event) => res.write(`data: ${JSON.stringify(event)}\n\n`);
+        send({ type: "response.created", response: { id: "resp_bad" } });
+        if (mode === "fail-late") send({ type: "response.output_text.delta", delta: "partial" });
+        if (mode === "hang-early") return undefined;
+        if (mode !== "cut-early") send({ type: "response.failed", error: { message: "boom" } });
+        return res.end();
+      }
       return responsesSse(res, body.model);
     }
 
@@ -151,6 +161,7 @@ before(async () => {
     ROUTER_MINI_CHATGPT_RESPONSES_URL: `${fake}/backend-api/codex/responses`,
     ROUTER_MINI_CHATGPT_CALLBACK_PORT: "0",
     ROUTER_MINI_CHATGPT_OPEN_BROWSER: "0",
+    ROUTER_MINI_CHATGPT_FIRST_CONTENT_TIMEOUT_MS: "500",
   });
   router = await startRouter({ config, port: 0 });
   apiKey = createApiKey(router.db, "test");
@@ -403,6 +414,33 @@ test("two ChatGPT accounts fail over by ChatGPT-Account-ID and cool only the lim
     clearChatgptAccounts();
     resetCooldowns();
   }
+});
+
+test("a stream that fails before the first content falls back; after content it does not", async () => {
+  for (const [mode, stream] of [["fail-early", true], ["cut-early", true], ["hang-early", true], ["fail-early", false], ["fail-late", true]]) {
+    clearChatgptAccounts();
+    resetCooldowns();
+    addAccount(`cg-${mode}`, mode);
+    setCombo(router.db, "cg-mid-combo", ["cg/gpt-6-luna", "opencode-go/gpt-6-luna"]);
+    upsertProvider(router.db, "opencode-go", "apiKey", { apiKey: "go-key" }, "go");
+    const result = await call("/v1/chat/completions", {
+      method: "POST",
+      key: apiKey,
+      body: { model: "cg-mid-combo", messages: [{ role: "user", content: "hi" }], stream },
+    });
+    assert.equal(result.response.status, 200, `${mode}: ${result.text.slice(0, 300)}`);
+    if (mode === "fail-late") {
+      assert.match(result.text, /partial/);
+      assert.match(result.text, /boom/);
+      assert.doesNotMatch(result.text, /fallback-ok/);
+    } else {
+      assert.match(result.text, /fallback-ok/, mode);
+      assert.doesNotMatch(result.text, /resp_bad|boom/, mode);
+    }
+  }
+  deleteCombo(router.db, "cg-mid-combo");
+  clearChatgptAccounts();
+  resetCooldowns();
 });
 
 test("Responses stream and nonstream convert text, tool calls and usage to chat.completions", async () => {

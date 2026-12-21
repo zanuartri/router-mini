@@ -217,7 +217,8 @@ async function openRouterQuota(config, row) {
   };
 }
 
+export const QUOTA_PROVIDERS = ["commandcode", "opencode-go", "deepseek", "openrouter", "chatgpt"];
+
 export async function allQuotas(db, config) {
-  const providers = ["commandcode", "opencode-go", "deepseek", "openrouter", "chatgpt"];
-  return Promise.all(providers.map((provider) => getQuota(db, config, provider)));
+  return Promise.all(QUOTA_PROVIDERS.map((provider) => getQuota(db, config, provider)));
 }

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { createApiKey, getDashboardSession, isValidPassword, listApiKeys, revokeApiKey, signSession } from "./auth.js";
 import { deleteCombo, deleteProvider, getMeta, listCombos, listProviders, recentUsage, setCombo, setMeta, setProviderActive, usageSince } from "./db.js";
 import { MODEL_CATALOG, PROVIDERS, parseModelRef } from "./catalog.js";
-import { allQuotas } from "./usage.js";
+import { QUOTA_PROVIDERS, allQuotas, getQuota } from "./usage.js";
 import { API_KEY_PROVIDERS, MANAGED_PROVIDERS, addCustomModel, assertManagedProvider, enabledModels, removeProviderApiKey, setProviderApiKey, setProviderEnabledModels } from "./providerAdmin.js";
 import { quotaForAccount } from "./usage.js";
 import { errorPayload } from "./errors.js";
@@ -128,7 +128,6 @@ function quotaGrid(db) {
   return QUOTA_GRID;
 }
 
-const quotasMarkup = (db) => `<h2 class="subhead">Provider limits &amp; balances</h2>${quotaGrid(db)}`;
 
 function quotaSettingsForm(db) {
   const { enabled, seconds } = quotaSettings(db);
@@ -177,7 +176,7 @@ const quotaSnapshot = (settings, entry, cached) => ({
   quotas: entry.data,
 });
 
-async function quotas(db, config, refresh) {
+async function quotas(db, config, refresh, provider = "all") {
   const settings = quotaSettings(db);
   if (!settings.enabled) {
     return { enabled: false, intervalSeconds: settings.seconds, fetchedAt: null, cached: false, quotas: [] };
@@ -186,8 +185,8 @@ async function quotas(db, config, refresh) {
   if (!refresh && cached?.at && Date.now() - cached.at < settings.seconds * 1000) {
     return quotaSnapshot(settings, cached, true);
   }
-  if (cached?.pending) return cached.pending;
-  const pending = allQuotas(db, config).then((rows) => {
+  if (cached?.pending && provider === "all") return cached.pending;
+  const pending = (provider === "all" ? allQuotas(db, config) : getQuota(db, config, provider).then((row) => [row])).then((rows) => {
     const chatgptAccounts = listProviders(db).filter((row) => row.provider === "chatgpt");
     const chatgptQuota = rows.find((quota) => quota.provider === "chatgpt");
     if (chatgptQuota) {
@@ -204,11 +203,18 @@ async function quotas(db, config, refresh) {
         return { ...account, ok: false, message: "Disabled" };
       });
     }
-    const entry = { at: Date.now(), data: rows.map((quota) => ({ ...quota, name: providerName(quota.provider) })) };
-    quotaCache.set(db, entry);
-    return quotaSnapshot(settings, entry, false);
+    const data = rows.map((quota) => ({ ...quota, name: providerName(quota.provider) }));
+    if (provider === "all") {
+      const entry = { at: Date.now(), data };
+      quotaCache.set(db, entry);
+      return quotaSnapshot(settings, entry, false);
+    }
+    // Merge into an existing full result only; a partial cache would hide the other providers.
+    const latest = quotaCache.get(db);
+    if (latest?.data) latest.data = latest.data.map((row) => (row.provider === provider ? data[0] : row));
+    return quotaSnapshot(settings, { at: Date.now(), data }, false);
   });
-  quotaCache.set(db, { at: cached?.at || 0, data: cached?.data, pending });
+  if (provider === "all") quotaCache.set(db, { at: cached?.at || 0, data: cached?.data, pending });
   return pending;
 }
 
@@ -258,7 +264,9 @@ export async function handleDashboard({ db, config, events }, req, res, url, met
     return streamEvents(events, res);
   }
   if (pathname === "/dashboard/quotas" && method === "GET") {
-    return sendData(res, 200, await quotas(db, config, url.searchParams.get("refresh") === "1"));
+    const provider = url.searchParams.get("provider") || "all";
+    if (provider !== "all" && !QUOTA_PROVIDERS.includes(provider)) return sendData(res, 400, errorPayload(400, "Unknown quota provider"));
+    return sendData(res, 200, await quotas(db, config, url.searchParams.get("refresh") === "1" || provider !== "all", provider));
   }
   if (pathname === "/dashboard/quotas/settings" && method === "POST") {
     const params = new URLSearchParams(rawBody || "");
@@ -458,11 +466,27 @@ function renderProviderDetails(id, rows, quotaOn, db) {
     const oauth = id === "chatgpt";
     const name = esc(providerName(id));
     const keyed = API_KEY_PROVIDERS.includes(id) || oauth;
-    const limitLeft = (row) => Math.max(cooldownLeft(row), ...Object.values(row.data?.modelCooldowns || {}).map(Number));
+    const untilLeft = (value) => Math.max(0, Number(value) - Date.now());
+    const limitLeft = (row) => Math.max(cooldownLeft(row), ...Object.values(row.data?.modelCooldowns || {}).map(untilLeft));
+    const cooldownText = (ms) => {
+      const min = Math.ceil(ms / 60000);
+      return min > 0 && min <= 1440 ? `Cooldown ${min}m` : "Active";
+    };
+    const modelCool = (model) => {
+      const ms = Math.max(
+        modelCooldownLeft(id, model),
+        ...matching.flatMap((row) =>
+          Object.entries(row.data?.modelCooldowns || {})
+            .filter(([name]) => name === model)
+            .map(([, until]) => untilLeft(until)),
+        ),
+      );
+      const text = cooldownText(ms);
+      return text === "Active" ? "" : ` <small class="cool">${text.toLowerCase()}</small>`;
+    };
     const wait = (row) => {
-      const min = Math.ceil(limitLeft(row) / 60000);
       if (!row.active) return row.data?.needsReconnect ? "Reconnect" : "Disabled";
-      return min ? `Cooldown · ${min} min` : "Active";
+      return cooldownText(limitLeft(row));
     };
     const llmModels = (MODEL_CATALOG[id] || []).filter((entry) => (entry[4] || "llm") === "llm");
     const visibleLimit = oauth || id === "deepseek" ? 4 : Infinity;
@@ -481,7 +505,7 @@ function renderProviderDetails(id, rows, quotaOn, db) {
     const modelRows = shownModels
       .map(
         ([model, label]) =>
-          `<div class="mrow" data-model-search="${esc(`${model} ${label}`.toLowerCase())}" title="${esc(model)}"><input type="checkbox" name="model" value="${esc(model)}" aria-label="Enable ${esc(label)}" title="Tick to show in Combo"${enabledSet.has(`${id}|${model}`) ? " checked" : ""}><span class="mname">${esc(model)}${modelCooldownLeft(id, model) ? ` <small class="cool">cooldown ${Math.ceil(modelCooldownLeft(id, model) / 60000)}m</small>` : ""}</span><span class="test-cell"><button type="button" class="model-test" title="Test sends one short real request, a few tokens of credit." data-test="model" data-provider="${id}" data-model="${esc(model)}"${matching.length ? "" : " disabled"}>Test</button><span class="test-out" role="status"></span></span></div>`,
+          `<div class="mrow" data-model-search="${esc(`${model} ${label}`.toLowerCase())}" title="${esc(model)}"><input type="checkbox" name="model" value="${esc(model)}" aria-label="Enable ${esc(label)}" title="Tick to show in Combo"${enabledSet.has(`${id}|${model}`) ? " checked" : ""}><span class="mname">${esc(model)}${modelCool(model)}</span><span class="test-cell"><button type="button" class="model-test" title="Test sends one short real request, a few tokens of credit." data-test="model" data-provider="${id}" data-model="${esc(model)}"${matching.length ? "" : " disabled"}>Test</button><span class="test-out" role="status"></span></span></div>`,
       )
       .join("");
     const enabledCount = shownModels.filter(([model]) => enabledModels(db).has(`${id}|${model}`)).length;

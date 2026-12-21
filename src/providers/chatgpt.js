@@ -419,6 +419,40 @@ async function* responsesEvents(response) {
   if (tail) yield tail;
 }
 
+// Reads ahead until the first text or tool call, so a stream that fails before that still throws while the router can
+// fall back (nothing has been sent to the client yet). Returns a response-like object that replays the bytes read.
+export async function holdUntilContent(response) {
+  const source = response.body[Symbol.asyncIterator]();
+  const held = [];
+  // No return() here: leaving the read-ahead loop must not cancel the upstream body.
+  const tee = {
+    async next() {
+      const result = await source.next();
+      if (!result.done) held.push(result.value);
+      return result;
+    },
+  };
+  const state = newState();
+  let ready = false;
+  try {
+    for await (const event of responsesEvents({ body: { [Symbol.asyncIterator]: () => tee } })) {
+      applyEvent(state, event);
+      ready = Boolean(state.content || state.tools.length) || /^response\.(completed|done|incomplete)$/.test(event.type);
+      if (ready) break;
+    }
+    if (!ready) throw new UpstreamError(502, "[chatgpt] stream ended before any content", "chatgpt", true);
+  } catch (error) {
+    source.return?.()?.catch?.(() => {});
+    throw error;
+  }
+  return {
+    body: (async function* () {
+      yield* held;
+      yield* { [Symbol.asyncIterator]: () => source };
+    })(),
+  };
+}
+
 function mapUsage(usage) {
   if (!usage) return null;
   const prompt = usage.input_tokens ?? usage.prompt_tokens ?? 0;

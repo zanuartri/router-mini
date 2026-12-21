@@ -45,6 +45,7 @@ export function createConfig(env = process.env) {
       openrouter: envOr(env, "ROUTER_MINI_OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1"),
     },
     chatgpt: {
+      firstContentTimeoutMs: Number(envOr(env, "ROUTER_MINI_CHATGPT_FIRST_CONTENT_TIMEOUT_MS", "120000")) || 120000,
       authorizeUrl: envOr(env, "ROUTER_MINI_CHATGPT_AUTHORIZE_URL", "https://auth.openai.com/oauth/authorize"),
       tokenUrl: envOr(env, "ROUTER_MINI_CHATGPT_TOKEN_URL", "https://auth.openai.com/oauth/token"),
       responsesUrl: envOr(

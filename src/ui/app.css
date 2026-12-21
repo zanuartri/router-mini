@@ -31,7 +31,7 @@ dialog{color:var(--ink);background:var(--surface);border:1px solid var(--line);b
 @media(prefers-reduced-motion:reduce){.route-flow.moving{display:none}.routing-active{animation:none}.route-edge,.route-flow{transition:none}}
 .quota-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:12px}.quota-card{min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:13px}.quota-card h3{margin:0;font-size:14px}.quota-card strong,.quota-card small{display:block}.quota-card strong{margin-top:8px}.quota-card meter{display:block;width:100%;height:12px;margin:7px 0 2px;border:0;background:none}.quota-card meter::-webkit-meter-bar{border:0;background:var(--track);border-radius:3px}.quota-card meter::-webkit-meter-optimum-value{background:var(--meter);border-radius:3px}.quota-card meter::-moz-meter-bar{background:var(--meter)}
 .provider-bars{list-style:none;padding:0;display:grid;gap:9px;font-size:12px}.provider-bars li{display:grid;grid-template-columns:95px minmax(0,1fr) 26px;align-items:center;gap:8px}.provider-bars b{text-align:right}.bar-track{background:var(--track);height:8px;border-radius:3px}.bar-track i{height:100%;display:block;background:var(--meter);border-radius:3px}
-@media(max-width:640px){.quota-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.nav-icon{width:17px;height:17px}#sidebar-toggle .nav-icon{width:22px;height:22px}#sidebar-toggle{order:2}.sidebar-top{justify-content:space-between!important;padding-right:6px}.login-header .nav-icon{width:20px}.map-foot{align-items:flex-start}}
+@media(max-width:640px){.quota-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.nav-icon{width:17px;height:17px}#sidebar-toggle .nav-icon{width:18px;height:18px}#sidebar-toggle{order:2}.sidebar-top{justify-content:space-between!important;padding-right:6px}.login-header .nav-icon{width:20px}.map-foot{align-items:flex-start}}
 
 /* app additions */
 .theme-control form{margin:0;display:grid}.theme-control form button{display:flex;align-items:center;gap:10px;min-height:42px;padding:6px 9px;white-space:nowrap}
@@ -108,7 +108,7 @@ main{transition:margin-left .22s cubic-bezier(.4,0,.2,1)}
 
 /* sidebar header layout lives in the dashboard v2 shell block below; only the toggle icon size is shared here */
 @media(min-width:641px){
-#sidebar-toggle .nav-icon{width:22px;height:22px}
+#sidebar-toggle .nav-icon{width:18px;height:18px}
 }
 @media(prefers-reduced-motion:reduce){.sidebar-top,#sidebar-toggle{transition:none!important}}
 @media(min-width:641px){nav a,.theme-control a,.theme-launch{padding-inline:10px}}
@@ -278,8 +278,8 @@ main{padding:22px 32px 46px}
 .provider-card .test-cell{justify-self:end}.provider-card .model-test{min-height:0;padding:0;border:0;background:transparent;font-size:11.5px;line-height:15px;font-weight:400;color:var(--muted);text-decoration:none}
 #chrome{width:200px;padding:22px 10px 22px 14px;gap:0}.sidebar-top{position:relative;height:26px;align-items:center;margin-bottom:32px}
 .brand{font-size:15px;gap:8px}.brand .mark{width:26px;height:26px}
-#chrome #sidebar-toggle{position:absolute;top:7.75px;right:12.25px;width:13.5px;height:10.5px;min-height:0;padding:0;border:0;background:transparent}
-#sidebar-toggle .nav-icon{width:13.5px;height:10.5px}nav{gap:0}
+#chrome #sidebar-toggle{position:absolute;top:4px;right:10px;width:18px;height:18px;min-height:0;padding:0;border:0;background:transparent}
+#sidebar-toggle .nav-icon{width:18px;height:18px}nav{gap:0}
 nav a{width:179px;height:44px;min-height:44px;padding:0 11px;gap:10px}nav a .nav-icon{width:13.5px;height:13.5px}
 .nav-label{font-size:13px;font-weight:600;line-height:17px}
 .sidebar-divider{position:absolute;left:10px;bottom:49px;width:179px;height:1px;background:var(--line)}
@@ -369,6 +369,9 @@ main{padding:22px 16px 34px}.page-top{margin-bottom:16px}
 .provider-card.oauth-provider .models-form{margin-top:10px}
 .oauth-provider .mgrid{height:auto}
 }
+.usage-quota-card>.quota-refresh{position:absolute;right:10px;top:10px}.usage-quota-card{position:relative;padding-right:42px}.usage-quota-card>h3{padding-right:12px}
+.dashboard-quota .quota-head{position:relative;padding-right:34px}.dashboard-quota .quota-head>.quota-refresh{position:absolute;right:0;top:-2px}
+.quota-refresh{display:inline-grid;place-items:center;width:25px;height:25px;min-height:25px;margin-left:8px;padding:0;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--muted);font-size:17px;line-height:1;vertical-align:middle}.quota-refresh[disabled]{opacity:.55;cursor:wait}.quota-refresh.is-loading span{display:block;animation:quota-spin .8s linear infinite}.quota-card.has-error{border-color:var(--error)}.quota-card.has-error .quota-refresh{color:var(--error);border-color:var(--error)}.quota-card>small.quota-error,.dashboard-quota .quota-card>small.quota-error{display:block;margin-top:6px;color:var(--error);font-size:11px}@keyframes quota-spin{to{transform:rotate(360deg)}}
 @media(max-width:480px){.usage-metrics{grid-template-columns:minmax(0,1fr)}.usage-page .usage-quota .quota-grid{grid-template-columns:minmax(0,1fr)}.usage-quota .quota-card{height:auto;min-height:103px}}
 /* Combo frame geometry */
 .combo-card{box-sizing:border-box;min-width:0;padding:0 16px 8px}
@@ -410,3 +413,11 @@ main{padding:22px 16px 34px}.page-top{margin-bottom:16px}
 .combo-card .combo-summary{padding-top:0}
 .combo-card .expand>form:first-of-type{padding:0}
 @media(max-width:640px){.combo-card{width:100%;padding:0 16px 15px}.combo-card .seat-row{height:92px;min-height:92px;grid-template-columns:16px 20px minmax(0,1fr) auto;grid-template-areas:"grip number name account" "remove remove remove remove"}.combo-card .seat-row button{grid-area:remove;justify-self:start}.combo-card .seat-add .custom-select{max-width:none;min-width:0;flex:1}.combo-card .combo-title small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+.usage-recent summary.row .usage-result.failed{background:#fbe9e6;color:#A32E1F;border-color:#e9b9b2}
+/* Narrow screens: let wrapped text grow its row instead of overlapping the next one. */
+.usage-page .usage-recent-note{height:auto;min-height:24px}
+.usage-page .usage-table .usage-group-row{height:auto}
+@media(max-width:640px){.provider-card.oauth-provider .account-row{height:auto;min-height:53px;padding:8px 0}
+body:has(.providers-oauth) .page-top{display:block;height:auto}body:has(.providers-oauth) .page-top p{position:static;white-space:normal;text-align:left}}
+/* Mid widths: two model columns so ChatGPT model names and their cooldown stay readable. */
+@media(min-width:641px) and (max-width:1000px){.oauth-provider,.provider-card.oauth-provider{height:auto}.provider-card.oauth-provider .mgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}

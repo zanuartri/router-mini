@@ -897,6 +897,15 @@ test("quota checks can be disabled, cached and given a fetch period", async () =
   const manual = await call("/dashboard/quotas?refresh=1", { key: null, headers: { Cookie: cookie } });
   assert.equal(manual.json.cached, false);
   assert.ok(providerCalls() > afterFirst);
+  const beforeTargeted = providerCalls();
+  const targeted = await call("/dashboard/quotas?refresh=1&provider=deepseek", { key: null, headers: { Cookie: cookie } });
+  assert.equal(targeted.response.status, 200);
+  assert.deepEqual(targeted.json.quotas.map((quota) => quota.provider), ["deepseek"]);
+  assert.ok(providerCalls() - beforeTargeted < 3);
+  const afterTargeted = await call("/dashboard/quotas", { key: null, headers: { Cookie: cookie } });
+  assert.equal(afterTargeted.json.quotas.length, 5);
+  const unknownProvider = await call("/dashboard/quotas?refresh=1&provider=not-real", { key: null, headers: { Cookie: cookie } });
+  assert.equal(unknownProvider.response.status, 400);
 
   const disabled = await save("interval=300&back=/dashboard");
   assert.equal(disabled.response.headers.get("location"), "/dashboard");

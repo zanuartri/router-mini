@@ -215,7 +215,8 @@ async function openRouterQuota(config, row) {
     provider: "openrouter",
     ok: true,
     plan: "OpenRouter",
-    quotas: [{ name: "Credits", used, total, remaining: Math.max(0, total - used), isBalance: true }],
+    // total_credits is the sum of top-ups, not a limit, so no meter (like DeepSeek).
+    quotas: [{ name: "Credits", used, total: null, remaining: Math.max(0, total - used), isBalance: true }],
   };
 }
 

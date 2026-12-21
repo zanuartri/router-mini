@@ -41,7 +41,7 @@ main.signed-out{margin:auto}
 dialog label{display:block;margin-top:12px}dialog label input,dialog label textarea{display:block;width:100%;margin-top:6px}
 @media(max-width:640px){.theme-control form button{padding:4px 6px;min-height:40px}.theme-control{gap:2px}}
 /* playground */
-.custom-select{position:relative;display:inline-block;min-width:100px;max-width:100%;vertical-align:middle}.custom-select .select-trigger{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:36px;padding:8px 12px;text-align:left;font-weight:400;white-space:nowrap}.custom-select .select-trigger::after{content:"⌄";font-size:14px;color:var(--muted)}.custom-select.open .select-trigger{border-color:var(--ink)}.select-menu{position:absolute;z-index:10;top:calc(100% + 4px);left:0;min-width:100%;max-height:min(360px,60vh);overflow:auto;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--surface);box-shadow:0 4px 14px #0002}.select-menu[hidden]{display:none}.custom-select.open .select-menu{display:grid}.select-menu [role=option]{display:block;width:100%;min-height:34px;padding:7px 10px;border:0;border-radius:5px;background:transparent;text-align:left;font-weight:400;white-space:nowrap}.select-menu [role=option]:hover,.select-menu [role=option]:focus-visible{background:var(--em);outline:0}.select-menu [role=option][aria-selected=true]{font-weight:700}.select-menu [role=option][aria-disabled=true],.select-menu [role=option]:disabled{opacity:.45;cursor:not-allowed}.traffic .custom-select{width:110px;flex:none}.playground-controls .custom-select{display:block;width:100%}.providers .custom-select{min-width:120px}
+.custom-select{position:relative;display:inline-block;min-width:100px;max-width:100%;vertical-align:middle}.custom-select .select-trigger{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:36px;padding:8px 12px;text-align:left;font-weight:400;white-space:nowrap}.custom-select .select-trigger::after{content:"";flex:none;width:6px;height:6px;margin-right:2px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}.custom-select.open .select-trigger{border-color:var(--ink)}.select-menu{position:absolute;z-index:10;top:calc(100% + 4px);left:0;min-width:100%;max-height:min(360px,60vh);overflow:auto;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--surface);box-shadow:0 4px 14px #0002}.select-menu[hidden]{display:none}.custom-select.open .select-menu{display:grid}.select-menu [role=option]{display:block;width:100%;min-height:34px;padding:7px 10px;border:0;border-radius:5px;background:transparent;text-align:left;font-weight:400;white-space:nowrap}.select-menu [role=option]:hover,.select-menu [role=option]:focus-visible{background:var(--em);outline:0}.select-menu [role=option][aria-selected=true]{font-weight:700}.select-menu [role=option][aria-disabled=true],.select-menu [role=option]:disabled{opacity:.45;cursor:not-allowed}.traffic .custom-select{width:110px;flex:none}.playground-controls .custom-select{display:block;width:100%}.providers .custom-select{min-width:120px}
 .playground-layout{display:grid;grid-template-columns:minmax(0,420px) minmax(0,580px);gap:16px;align-items:stretch;min-width:0;max-width:100%}.playground{display:block;min-width:0;height:100%;padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
 .playground-layout:not(:has(.answer-panel:not([hidden]))) .playground{grid-column:auto;height:auto;width:100%}
 .playground form{display:contents}.playground>form>.playground-controls{margin-top:0}.playground .actions{display:flex;align-items:center;gap:8px;margin-top:12px}.playground .actions .primary{width:64px;height:32px;padding:5px 18px}.playground .actions #playground-stop{width:59px;height:34px;padding:8px 16px}
@@ -302,7 +302,7 @@ nav a{width:179px;height:44px;min-height:44px;padding:0 11px;gap:10px}nav a .nav
 .account-status.active{width:55px;padding:4px 10px}.account-status.cooldown{width:86px;padding:4px 10px}
 .account-status-text{display:block;line-height:15px}
 .oauth-provider .account-actions{width:69px}.api-provider .account-actions{width:138px;gap:12px}
-.account-actions{position:relative;top:1px;grid-column:5}.account-actions .test-out{position:absolute;width:0;margin:0;overflow:visible}
+.account-actions{position:relative;top:1px;grid-column:5}
 .oauth-provider .models-form{margin-top:10px}.oauth-provider .models-head{position:relative}
 .oauth-provider .models-count{position:absolute;right:0;top:1px;margin:0;letter-spacing:-.076em}
 .oauth-provider .models-label{top:-6.5px}
@@ -327,7 +327,7 @@ nav{gap:4px}nav a{padding-left:10px;gap:5px}nav a .nav-icon{width:18px;height:18
 .provider-card.oauth-provider .models-form{margin-top:12px}
 .oauth-provider .models-label{top:0}
 .provider-card .mrow input{position:relative;left:-1px}.provider-card .mname{position:relative;left:-1px}
-.oauth-provider .model-test{position:relative;left:14.7px}
+
 .api-provider .pc-subtitle{letter-spacing:.00125em}
 .account-row:nth-of-type(1) .quota-cell{min-width:193px}
 .account-row:nth-of-type(2) .quota-cell{min-width:69px}
@@ -389,7 +389,7 @@ main{padding:22px 16px 34px}.page-top{margin-bottom:16px}
 .combo-card .combo-rename{display:block;box-sizing:border-box;flex:none;width:72px;height:32px;min-height:32px;margin-left:auto;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font-size:12px;font-weight:700}
 .combo-card .seat-add .custom-select{display:block;flex:1;width:auto;height:34px;max-width:896px;min-width:0}
 .combo-card .seat-add .select-trigger{box-sizing:border-box;width:100%;height:34px;min-height:34px;padding:0 13px;background:var(--surface);color:var(--placeholder);border:1px solid var(--line);border-radius:8px;font-size:12px;font-weight:400}
-.combo-card .seat-add .select-trigger::after{content:"⌄";font-size:11px;color:var(--muted)}
+
 .combo-card .seat-add .select-menu{top:calc(100% + 4px);left:0;right:0;width:100%;min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 14px #0002;color:var(--ink)}
 .combo-card .seat-add .select-menu[hidden]{display:none}
 .combo-card .seat-add .select-menu [role=option]{height:34px;min-height:34px;padding:7px 10px;font-size:12px}
@@ -460,3 +460,15 @@ main{padding:22px 16px 34px}.page-top{margin-bottom:16px}
 #traffic-summary{font-size:12px}
 @media(max-width:1000px){.dashboard-quota .quota-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){.dashboard-quota .quota-grid{grid-template-columns:minmax(0,1fr)}}
+/* Test results float left of their button: horizontal, and nothing moves. Full text is in the tooltip. Keep outside any @media. */
+.provider-card .account-actions,.provider-card .test-cell{position:relative}
+.provider-card .account-actions .test-out,.provider-card .test-cell .test-out{position:absolute;right:calc(100% + 8px);top:50%;transform:translateY(-50%);z-index:2;width:max-content;max-width:240px;margin:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;font-size:11px;line-height:13px;text-align:right;overflow-wrap:anywhere;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:2px 6px}
+.provider-card .test-cell .test-out{max-width:170px}
+.provider-card .test-out:empty{display:none!important}
+@media(max-width:640px){.provider-card .account-actions{justify-self:end}
+.provider-card .account-actions .test-out{max-width:min(240px,calc(100vw - 290px))}
+.provider-card .test-cell .test-out{max-width:min(170px,calc(100vw - 290px))}}
+/* Add account form: Cancel sits next to the submit button. */
+.provider-card .account-form .account-add{grid-template-columns:160px minmax(0,1fr) auto auto}
+@media(max-width:640px){.provider-card .account-form .account-add{grid-template-columns:1fr 1fr}.provider-card .account-form .account-add label{grid-column:1/-1}}
+.provider-card .account-form .account-add button{min-height:34px}

@@ -1084,3 +1084,15 @@ test("quota reset in epoch seconds is not read as January 1970; a plain balance 
     router.db.prepare("DELETE FROM providers WHERE name IN ('epoch-ds', 'epoch-go')").run();
   }
 });
+
+test("OpenRouter top-ups are a balance without a total", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ data: { total_credits: 10, total_usage: 3 } }));
+  try {
+    const result = await getQuota(router.db, createConfig({}), "openrouter");
+    assert.equal(result.quotas[0].total, null);
+    assert.equal(result.quotas[0].remaining, 7);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

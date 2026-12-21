@@ -458,11 +458,27 @@ function renderProviderDetails(id, rows, quotaOn, db) {
     const oauth = id === "chatgpt";
     const name = esc(providerName(id));
     const keyed = API_KEY_PROVIDERS.includes(id) || oauth;
-    const limitLeft = (row) => Math.max(cooldownLeft(row), ...Object.values(row.data?.modelCooldowns || {}).map(Number));
+    const untilLeft = (value) => Math.max(0, Number(value) - Date.now());
+    const limitLeft = (row) => Math.max(cooldownLeft(row), ...Object.values(row.data?.modelCooldowns || {}).map(untilLeft));
+    const cooldownText = (ms) => {
+      const min = Math.ceil(ms / 60000);
+      return min > 0 && min <= 1440 ? `Cooldown ${min}m` : "Active";
+    };
+    const modelCool = (model) => {
+      const ms = Math.max(
+        modelCooldownLeft(id, model),
+        ...matching.flatMap((row) =>
+          Object.entries(row.data?.modelCooldowns || {})
+            .filter(([name]) => name === model)
+            .map(([, until]) => untilLeft(until)),
+        ),
+      );
+      const text = cooldownText(ms);
+      return text === "Active" ? "" : ` <small class="cool">${text.toLowerCase()}</small>`;
+    };
     const wait = (row) => {
-      const min = Math.ceil(limitLeft(row) / 60000);
       if (!row.active) return row.data?.needsReconnect ? "Reconnect" : "Disabled";
-      return min ? `Cooldown · ${min} min` : "Active";
+      return cooldownText(limitLeft(row));
     };
     const llmModels = (MODEL_CATALOG[id] || []).filter((entry) => (entry[4] || "llm") === "llm");
     const visibleLimit = oauth || id === "deepseek" ? 4 : Infinity;
@@ -481,7 +497,7 @@ function renderProviderDetails(id, rows, quotaOn, db) {
     const modelRows = shownModels
       .map(
         ([model, label]) =>
-          `<div class="mrow" data-model-search="${esc(`${model} ${label}`.toLowerCase())}" title="${esc(model)}"><input type="checkbox" name="model" value="${esc(model)}" aria-label="Enable ${esc(label)}" title="Tick to show in Combo"${enabledSet.has(`${id}|${model}`) ? " checked" : ""}><span class="mname">${esc(model)}${modelCooldownLeft(id, model) ? ` <small class="cool">cooldown ${Math.ceil(modelCooldownLeft(id, model) / 60000)}m</small>` : ""}</span><span class="test-cell"><button type="button" class="model-test" title="Test sends one short real request, a few tokens of credit." data-test="model" data-provider="${id}" data-model="${esc(model)}"${matching.length ? "" : " disabled"}>Test</button><span class="test-out" role="status"></span></span></div>`,
+          `<div class="mrow" data-model-search="${esc(`${model} ${label}`.toLowerCase())}" title="${esc(model)}"><input type="checkbox" name="model" value="${esc(model)}" aria-label="Enable ${esc(label)}" title="Tick to show in Combo"${enabledSet.has(`${id}|${model}`) ? " checked" : ""}><span class="mname">${esc(model)}${modelCool(model)}</span><span class="test-cell"><button type="button" class="model-test" title="Test sends one short real request, a few tokens of credit." data-test="model" data-provider="${id}" data-model="${esc(model)}"${matching.length ? "" : " disabled"}>Test</button><span class="test-out" role="status"></span></span></div>`,
       )
       .join("");
     const enabledCount = shownModels.filter(([model]) => enabledModels(db).has(`${id}|${model}`)).length;

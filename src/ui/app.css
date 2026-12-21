@@ -258,7 +258,7 @@ main{padding:22px 32px 46px}
 .oauth-provider .models-form{margin-top:12px}.oauth-provider .models-head{height:17px;margin:0}
 .oauth-provider .models-label{font-size:13px;line-height:17px;font-weight:700}
 .oauth-provider .models-count{font-size:11.5px;line-height:15px;margin-left:auto;color:var(--muted)}
-.oauth-provider .mgrid{height:42px;padding:0;border:0;gap:8px}.oauth-provider .chatgpt-risk{margin-top:12px;font-size:11px;line-height:15px}
+.oauth-provider .mgrid{height:auto;min-height:42px;padding:0;border:0;gap:8px}.oauth-provider .chatgpt-risk{margin-top:12px;font-size:11px;line-height:15px}
 .api-provider{overflow:hidden}[data-provider-card=commandcode]{height:397px}[data-provider-card=opencode-go]{height:349px}
 [data-provider-card=deepseek]{height:267px}[data-provider-card=openrouter]{height:99px}
 .api-provider .pc-body{padding-top:12px}.api-provider .account-list{margin-top:12px}
@@ -310,7 +310,7 @@ nav a{width:179px;height:44px;min-height:44px;padding:0 11px;gap:10px}nav a .nav
 .api-provider .account-list{margin-top:0}
 .page-top h1{font-size:20px;letter-spacing:-.015em}
 .chatgpt-section-label,.providers-heading{font-size:13.5px;line-height:17px}
-.account-status.active{width:55px;padding:4px 10px}.account-status.cooldown{width:113px;padding:4px 10px}
+.account-status.active{width:55px;padding:4px 10px}.account-status.cooldown{width:86px;padding:4px 10px}
 .account-status-text{display:block;line-height:15px}
 .oauth-provider .account-actions{width:69px}.api-provider .account-actions{width:138px;gap:12px}
 .account-actions{position:relative;top:1px;grid-column:5}.account-actions .test-out{position:absolute;width:0;margin:0;overflow:visible}
@@ -318,7 +318,7 @@ nav a{width:179px;height:44px;min-height:44px;padding:0 11px;gap:10px}nav a .nav
 .oauth-provider .models-count{position:absolute;right:0;top:1px;margin:0;letter-spacing:-.076em}
 .oauth-provider .models-label{top:-6.5px}
 .provider-card.oauth-provider .chatgpt-risk{margin:12px 0 0}
-.provider-card .mname{min-width:0;width:max-content;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.provider-card .mname{min-width:0;width:auto;max-width:100%;overflow-wrap:anywhere}
 .provider-card .test-cell{width:28px;display:flex;justify-content:flex-end;align-items:center}
 .provider-card .mrow input{margin-left:0}
 .provider-card .account-row{grid-template-columns:90px max-content max-content minmax(0,1fr) auto}
@@ -349,11 +349,11 @@ nav{gap:4px}nav a{padding-left:10px;gap:5px}nav a .nav-icon{width:18px;height:18
 }
 @media(max-width:640px){
 main{padding:22px 16px 34px}.page-top{margin-bottom:16px}
-.oauth-provider{height:518px;overflow:hidden}.oauth-provider .pc-body{padding-top:12px}.oauth-provider .account-list{margin-top:12px}
+.oauth-provider{height:auto;overflow:visible}.oauth-provider .pc-body{padding-top:12px}.oauth-provider .account-list{margin-top:12px}
 .oauth-provider .account-row{height:53px;min-height:53px;padding:0;gap:6px}
 .oauth-provider .account-add{display:grid;grid-template-columns:37px 200px;column-gap:0;row-gap:12px;height:auto;margin-top:12px}
 .oauth-provider .account-add label{width:29px}.oauth-provider .account-add input{width:200px;margin:0}.oauth-provider .account-add button{grid-column:1/-1;width:127px;margin:0}
-.oauth-provider .models-form{margin-top:12px}.oauth-provider .models-head{height:17px;margin:0}.oauth-provider .mgrid{grid-template-columns:1fr;height:160px}
+.oauth-provider .models-form{margin-top:12px}.oauth-provider .models-head{height:17px;margin:0}.oauth-provider .mgrid{grid-template-columns:1fr;height:auto;grid-auto-rows:auto}
 .provider-card .mgrid{grid-template-columns:1fr}.api-provider .account-row{gap:6px}
 .api-provider .model-filter{width:100%}.api-provider .model-add input{flex:1;min-width:0;width:auto}
 #chrome{padding-top:22px}.sidebar-divider{display:none}.theme-control{position:static;flex-direction:column;align-items:center}
@@ -367,7 +367,7 @@ main{padding:22px 16px 34px}.page-top{margin-bottom:16px}
 .provider-card.oauth-provider .account-add label{height:15px;line-height:15px;margin:0}
 .provider-card.oauth-provider .account-add button{height:32px;min-height:32px}
 .provider-card.oauth-provider .models-form{margin-top:10px}
-.oauth-provider .mgrid{height:160px}
+.oauth-provider .mgrid{height:auto}
 }
 @media(max-width:480px){.usage-metrics{grid-template-columns:minmax(0,1fr)}.usage-page .usage-quota .quota-grid{grid-template-columns:minmax(0,1fr)}.usage-quota .quota-card{height:auto;min-height:103px}}
 /* Combo frame geometry */

@@ -152,10 +152,12 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     if (target.dataset.open) document.getElementById(target.dataset.open).showModal();
     if (target.dataset.comboRename) {
-      const name = prompt(`Rename combo "${target.dataset.comboRename}"`, target.dataset.comboRename)?.trim();
-      if (name && name !== target.dataset.comboRename) {
-        fetch("/dashboard/combos", { method: "POST", body: new URLSearchParams({ action: "rename", name: target.dataset.comboRename, newName: name }) }).then((response) => { if (response.ok) location.reload(); });
-      }
+      event.preventDefault(); // the button sits in <summary>; do not toggle the card
+      const dialog = $("#rename-combo");
+      const { name, newName } = dialog.querySelector("form").elements;
+      name.value = newName.value = target.dataset.comboRename;
+      dialog.showModal();
+      newName.select();
     }
     if (target.dataset.copyKey) navigator.clipboard.writeText(target.dataset.copyKey).then(() => { target.textContent = "Copied"; }).catch(() => { target.textContent = "Copy failed"; });
     if (target.dataset.comboDelete) target.closest(".combo-card")?.querySelector("form[data-confirm]")?.requestSubmit();
@@ -212,6 +214,7 @@ document.addEventListener("DOMContentLoaded", () => {
     event.preventDefault();
     const dialog = $("#confirm-dialog");
     $("#confirm-title").textContent = form.dataset.confirm;
+    $("#confirm-text").textContent = form.dataset.confirmText || "This cannot be undone.";
     dialog.returnValue = "";
     dialog.onclose = () => { if (dialog.returnValue === "ok") form.submit(); };
     dialog.showModal();

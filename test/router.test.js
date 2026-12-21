@@ -1096,3 +1096,12 @@ test("OpenRouter top-ups are a balance without a total", async () => {
     globalThis.fetch = original;
   }
 });
+
+test("renaming a combo from the dashboard works", async () => {
+  const cookie = await dashboardCookie();
+  const post = (body) => call("/dashboard/combos", { method: "POST", key: null, body, headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: router.url, Cookie: cookie } });
+  await post("name=rename-me&models=cmc%2Fdeepseek%2Fdeepseek-v4-pro");
+  const page = await post("action=rename&name=rename-me&newName=renamed-ok");
+  assert.match(page.text, /<b>renamed-ok<\/b>/);
+  await post("action=delete&name=renamed-ok");
+});

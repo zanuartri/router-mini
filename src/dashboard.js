@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { createApiKey, getDashboardSession, isValidPassword, listApiKeys, revokeApiKey, signSession } from "./auth.js";
-import { deleteCombo, deleteProvider, getMeta, listCombos, listProviders, recentUsage, setCombo, setMeta, setProviderActive, usageSince } from "./db.js";
+import { deleteCombo, deleteProvider, getCombo, getMeta, listCombos, listProviders, recentUsage, setCombo, setMeta, setProviderActive, usageSince } from "./db.js";
 import { MODEL_CATALOG, PROVIDERS, parseModelRef } from "./catalog.js";
 import { QUOTA_PROVIDERS, allQuotas, getQuota } from "./usage.js";
 import { API_KEY_PROVIDERS, MANAGED_PROVIDERS, addCustomModel, assertManagedProvider, enabledModels, removeProviderApiKey, setProviderApiKey, setProviderEnabledModels } from "./providerAdmin.js";
@@ -85,7 +85,7 @@ const THEME_OPTIONS = [
   .map(([id, label]) => `<button type="button" class="theme-option" data-theme-choice="${id}"><span class="swatch" aria-hidden="true"></span>${label}</button>`)
   .join("");
 
-const DIALOGS = `<dialog id="themes" aria-labelledby="theme-title"><form method="dialog"><h2 id="theme-title">Appearance</h2><div class="theme-options" role="group" aria-label="Theme options">${THEME_OPTIONS}</div><div class="actions"><button class="primary">Done</button></div></form></dialog><dialog id="confirm-dialog" aria-labelledby="confirm-title"><form method="dialog"><h2 id="confirm-title"></h2><p>Clients using this configuration will lose access.</p><div class="actions"><button value="cancel">Cancel</button><button class="primary" value="ok">Confirm</button></div></form></dialog>`;
+const DIALOGS = `<dialog id="themes" aria-labelledby="theme-title"><form method="dialog"><h2 id="theme-title">Appearance</h2><div class="theme-options" role="group" aria-label="Theme options">${THEME_OPTIONS}</div><div class="actions"><button class="primary">Done</button></div></form></dialog><dialog id="confirm-dialog" class="key-dialog" aria-labelledby="confirm-title"><form method="dialog"><h2 id="confirm-title"></h2><p id="confirm-text"></p><div class="actions"><button value="cancel">Cancel</button><button class="primary" value="ok">Confirm</button></div></form></dialog>`;
 
 function page(title, body, { current, flash, head = "" } = {}) {
   const signedIn = Boolean(current);
@@ -791,6 +791,7 @@ function combosPage(db, res, method, rawBody, host) {
   const body = `${pageTop("Combo", "Each combo is an ordered list of model seats.")}
   <div class="combo-cards">${combos || `<p class="empty">No combos yet.</p>`}</div>
   <button type="button" class="new-combo-trigger" data-open="new-combo">+ New combo</button>
+  <dialog id="rename-combo" class="key-dialog" aria-labelledby="rename-combo-title"><form method="post" action="/dashboard/combos"><h2 id="rename-combo-title">Rename combo</h2><input type="hidden" name="action" value="rename"><input type="hidden" name="name"><label>Combo name <input name="newName" required></label><div class="actions"><button formmethod="dialog" formnovalidate>Cancel</button><button class="primary">Rename</button></div></form></dialog>
   <dialog id="new-combo" aria-labelledby="new-combo-title"><form method="post" action="/dashboard/combos"><h2 id="new-combo-title">Create combo</h2><label>Combo name <input name="name" required></label>${modelOrder(db, [])}<div class="actions"><button formmethod="dialog" formnovalidate>Cancel</button><button class="primary">Create</button></div></form></dialog>`;
   return sendHtml(res, 200, page("Combo", body, { current: "/dashboard/combos", host, flash }));
 }
@@ -810,7 +811,7 @@ function keysPage(db, res, method, rawBody, host) {
   const rows = listApiKeys(db)
     .map((row) => {
       const action = row.active
-        ? `<p>Revoking stops this client immediately.</p><form method="post" action="/dashboard/keys" data-confirm="Revoke key"><input type="hidden" name="action" value="revoke"><input type="hidden" name="id" value="${esc(row.id)}"><button class="danger">Revoke key</button></form>`
+        ? `<p>Revoking stops this client immediately.</p><form method="post" action="/dashboard/keys" data-confirm="Revoke key" data-confirm-text="Clients using this key will lose access."><input type="hidden" name="action" value="revoke"><input type="hidden" name="id" value="${esc(row.id)}"><button class="danger">Revoke key</button></form>`
         : "<p>This key has been revoked.</p>";
       return `<details><summary class="row key-row"><span class="key-chevron" aria-hidden="true">▸</span><span class="key-name"><b>${esc(row.name)}</b><small>${esc(row.prefix)}</small></span><span class="key-status ${row.active ? "active" : "revoked"}">${row.active ? "Active" : "Revoked"}</span><span class="key-date">Created ${esc(new Date(row.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }))}</span></summary><div class="expand">${action}</div></details>`;
     })

@@ -553,6 +553,7 @@ function playground() {
   const setStatus = (text) => {
     status.hidden = !text;
     status.textContent = text || "";
+    status.dataset.state = (text || "").toLowerCase();
   };
   const resetMeta = () => {
     for (const node of Object.values(meta)) node.textContent = "—";
@@ -585,6 +586,7 @@ function playground() {
     controller = new AbortController();
     result.textContent = "";
     answer.textContent = "";
+    answer.classList.remove("is-error");
     answer.classList.add("streaming");
     resetMeta();
     panel.hidden = false;
@@ -657,7 +659,9 @@ function playground() {
       if (error.name === "AbortError") {
         setStatus("Stopped");
       } else {
-        result.textContent = error.message;
+        // Shown inside the Answer box; a partial answer is kept above the message.
+        answer.textContent += (answer.textContent ? "\n\n" : "") + error.message;
+        answer.classList.add("is-error");
         setStatus("Error");
       }
     } finally {

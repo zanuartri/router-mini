@@ -85,7 +85,7 @@ const THEME_OPTIONS = [
   .map(([id, label]) => `<button type="button" class="theme-option" data-theme-choice="${id}"><span class="swatch" aria-hidden="true"></span>${label}</button>`)
   .join("");
 
-const DIALOGS = `<dialog id="themes" aria-labelledby="theme-title"><form method="dialog"><h2 id="theme-title">Appearance</h2><div class="theme-options" role="group" aria-label="Theme options">${THEME_OPTIONS}</div><div class="actions"><button class="primary">Done</button></div></form></dialog><dialog id="confirm-dialog" class="key-dialog" aria-labelledby="confirm-title"><form method="dialog"><h2 id="confirm-title"></h2><p id="confirm-text"></p><div class="actions"><button value="cancel">Cancel</button><button class="primary" value="ok">Confirm</button></div></form></dialog>`;
+const DIALOGS = `<dialog id="themes" aria-labelledby="theme-title"><form method="dialog"><h2 id="theme-title">Appearance</h2><div class="theme-options" role="group" aria-label="Theme options">${THEME_OPTIONS}</div><div class="actions"><button class="primary">Done</button></div></form></dialog><dialog id="confirm-dialog" class="app-dialog" aria-labelledby="confirm-title"><form method="dialog"><h2 id="confirm-title"></h2><p id="confirm-text"></p><div class="actions"><button value="cancel">Cancel</button><button class="primary" id="confirm-ok" value="ok">Confirm</button></div></form></dialog>`;
 
 function page(title, body, { current, flash, head = "" } = {}) {
   const signedIn = Boolean(current);
@@ -495,7 +495,7 @@ function renderProviderDetails(id, rows, quotaOn, db) {
     const accountRows = matching
       .map(
         (row) =>
-          `<div class="account-row" data-test-account="${esc(row.name)}" tabindex="0" title="Use this account for model tests" aria-pressed="false"><b class="account-label">${oauth ? "" : "@"}${esc(row.name)}</b><span class="account-status ${wait(row) === "Active" ? "active" : wait(row).startsWith("Cooldown") ? "cooldown" : wait(row) === "Disabled" ? "disabled" : "reconnect"}"><span class="account-status-text">${wait(row)}</span></span>${oauth ? `<span class="account-email">${esc(row.data?.email || "OAuth")}</span>` : ""}<span data-account-quota="${id}|${esc(row.name)}" class="quota-cell"${oauth && row.data?.email ? ` title="${esc(row.data.email)}"` : ""}>${quotaOn ? "…" : ""}</span><div class="account-actions">${oauth ? "" : `<button type="button" class="mini" data-test="key" data-provider="${id}" data-account="${esc(row.name)}">Test key</button><span class="test-out" role="status"></span>`}<form method="post" action="${oauth ? "/dashboard/providers/chatgpt/remove" : "/dashboard/providers/key"}" data-confirm="Remove account ${esc(row.name)}"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="remove"><input type="hidden" name="label" value="${esc(row.name)}"><button class="danger mini">Remove</button></form></div></div>`,
+          `<div class="account-row" data-test-account="${esc(row.name)}" tabindex="0" title="Use this account for model tests" aria-pressed="false"><b class="account-label">${oauth ? "" : "@"}${esc(row.name)}</b><span class="account-status ${wait(row) === "Active" ? "active" : wait(row).startsWith("Cooldown") ? "cooldown" : wait(row) === "Disabled" ? "disabled" : "reconnect"}"><span class="account-status-text">${wait(row)}</span></span>${oauth ? `<span class="account-email">${esc(row.data?.email || "OAuth")}</span>` : ""}<span data-account-quota="${id}|${esc(row.name)}" class="quota-cell"${oauth && row.data?.email ? ` title="${esc(row.data.email)}"` : ""}>${quotaOn ? "…" : ""}</span><div class="account-actions">${oauth ? "" : `<button type="button" class="mini" data-test="key" data-provider="${id}" data-account="${esc(row.name)}">Test key</button>`}<form method="post" action="${oauth ? "/dashboard/providers/chatgpt/remove" : "/dashboard/providers/key"}" data-confirm="Remove account “${oauth ? "" : "@"}${esc(row.name)}”?" data-confirm-text="This removes the saved ${oauth ? "sign-in" : "key"} for this account." data-confirm-button="Remove"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="remove"><input type="hidden" name="label" value="${esc(row.name)}"><button class="danger mini">Remove</button></form></div>${oauth ? "" : '<span class="test-out" role="status"></span>'}</div>`,
       )
       .join("");
     const accounts = keyed
@@ -505,7 +505,7 @@ function renderProviderDetails(id, rows, quotaOn, db) {
     const modelRows = shownModels
       .map(
         ([model, label]) =>
-          `<div class="mrow" data-model-search="${esc(`${model} ${label}`.toLowerCase())}" title="${esc(model)}"><input type="checkbox" name="model" value="${esc(model)}" aria-label="Enable ${esc(label)}" title="Tick to show in Combo"${enabledSet.has(`${id}|${model}`) ? " checked" : ""}><span class="mname">${esc(model)}${modelCool(model)}</span><span class="test-cell"><button type="button" class="model-test" title="Test sends one short real request, a few tokens of credit." data-test="model" data-provider="${id}" data-model="${esc(model)}"${matching.length ? "" : " disabled"}>Test</button><span class="test-out" role="status"></span></span></div>`,
+          `<div class="mrow" data-model-search="${esc(`${model} ${label}`.toLowerCase())}" title="${esc(model)}"><input type="checkbox" name="model" value="${esc(model)}" aria-label="Enable ${esc(label)}" title="Tick to show in Combo"${enabledSet.has(`${id}|${model}`) ? " checked" : ""}><span class="mname">${esc(model)}${modelCool(model)}</span><span class="test-cell"><button type="button" class="model-test" title="Test sends one short real request, a few tokens of credit." data-test="model" data-provider="${id}" data-model="${esc(model)}"${matching.length ? "" : " disabled"}>Test</button></span><span class="test-out" role="status"></span></div>`,
       )
       .join("");
     const enabledCount = shownModels.filter(([model]) => enabledModels(db).has(`${id}|${model}`)).length;
@@ -567,8 +567,8 @@ const PLAYGROUND_EFFORT = [
 ];
 
 function defaultPlaygroundModel(db) {
-  const combos = listCombos(db);
-  if (combos.length) return combos[0].name;
+  const combo = listCombos(db).find((item) => item.models.length);
+  if (combo) return combo.name;
   const enabled = enabledModels(db);
   for (const [id, provider] of Object.entries(PROVIDERS)) {
     const alias = provider.aliases.at(-1) || id;
@@ -581,7 +581,7 @@ function defaultPlaygroundModel(db) {
 }
 
 function playgroundModelOptions(db) {
-  const combos = listCombos(db).map((combo) => combo.name);
+  const combos = listCombos(db).filter((combo) => combo.models.length).map((combo) => combo.name);
   const models = Object.entries(PROVIDERS)
     .flatMap(([id, provider]) => {
       const alias = provider.aliases.at(-1) || id;
@@ -764,12 +764,18 @@ function combosPage(db, res, method, rawBody, host) {
       } else if (params.get("action") === "delete") {
         if (name) deleteCombo(db, name);
         flash = { ok: true, message: `Deleted combo ${name}.` };
+      } else if (params.get("action") === "create") {
+        // never overwrite: an existing combo keeps its seats
+        if (!name) throw new Error("Combo name is required.");
+        if (getCombo(db, name)) throw new Error(`A combo named ${name} already exists.`);
+        setCombo(db, name, []);
+        flash = { ok: true, message: `Created combo ${name}.` };
       } else {
         const models = (params.get("models") || "")
           .split("\n")
           .map((line) => line.trim())
           .filter(Boolean);
-        if (!name || models.length === 0) throw new Error("Combo name and at least one model are required.");
+        if (!name || (models.length === 0 && !getCombo(db, name))) throw new Error("Combo name and at least one model are required.");
         for (const model of models) {
           if (!parseModelRef(model)) throw new Error(`Invalid model seat: ${model}`);
         }
@@ -785,14 +791,14 @@ function combosPage(db, res, method, rawBody, host) {
     .sort((a, b) => Number(b.name === "default") - Number(a.name === "default") || a.name.localeCompare(b.name))
     .map((combo, index) => {
       const name = esc(combo.name);
-      return `<details class="combo-card" name="combo-list"${index === 0 ? " open" : ""}><summary class="combo-summary"><span class="combo-chevron" aria-hidden="true">▸</span><span class="combo-title"><b>${name}</b><small>${combo.models.length} ${combo.models.length === 1 ? "seat" : "seats"} · ${esc(combo.models.map((seat) => { const info = seatInfo(seat); return `${info.model}${seat.includes("@") ? `@${seat.split("@").at(-1)}` : ""}`; }).join(" → "))}</small></span><button type="button" class="combo-rename" data-combo-rename="${name}">Rename</button></summary><div class="expand"><form method="post" action="/dashboard/combos"><input type="hidden" name="name" value="${name}">${modelOrder(db, combo.models)}</form><form method="post" action="/dashboard/combos" data-confirm="Delete combo ${name}"><input type="hidden" name="name" value="${name}"><input type="hidden" name="action" value="delete"><button class="danger combo-delete">Delete combo</button></form></div></details>`;
+      return `<details class="combo-card" name="combo-list"${index === 0 ? " open" : ""}><summary class="combo-summary"><span class="combo-chevron" aria-hidden="true">▸</span><span class="combo-title"><b>${name}</b><small>${combo.models.length} ${combo.models.length === 1 ? "seat" : "seats"} · ${esc(combo.models.map((seat) => { const info = seatInfo(seat); return `${info.model}${seat.includes("@") ? `@${seat.split("@").at(-1)}` : ""}`; }).join(" → "))}</small></span><span class="combo-actions"><button type="button" class="combo-rename" data-combo-rename="${name}">Rename</button><button type="button" class="combo-remove" data-combo-delete="${name}">Delete</button></span></summary><div class="expand"><form method="post" action="/dashboard/combos"><input type="hidden" name="name" value="${name}">${modelOrder(db, combo.models)}</form><form method="post" action="/dashboard/combos" data-confirm="Delete combo “${name}”?" data-confirm-text="This removes the combo and its seat order. Providers and accounts are not changed." data-confirm-button="Delete combo"><input type="hidden" name="name" value="${name}"><input type="hidden" name="action" value="delete"></form></div></details>`;
     })
     .join("");
   const body = `${pageTop("Combo", "Each combo is an ordered list of model seats.")}
   <div class="combo-cards">${combos || `<p class="empty">No combos yet.</p>`}</div>
   <button type="button" class="new-combo-trigger" data-open="new-combo">+ New combo</button>
-  <dialog id="rename-combo" class="key-dialog" aria-labelledby="rename-combo-title"><form method="post" action="/dashboard/combos"><h2 id="rename-combo-title">Rename combo</h2><input type="hidden" name="action" value="rename"><input type="hidden" name="name"><label>Combo name <input name="newName" required></label><div class="actions"><button formmethod="dialog" formnovalidate>Cancel</button><button class="primary">Rename</button></div></form></dialog>
-  <dialog id="new-combo" aria-labelledby="new-combo-title"><form method="post" action="/dashboard/combos"><h2 id="new-combo-title">Create combo</h2><label>Combo name <input name="name" required></label>${modelOrder(db, [])}<div class="actions"><button formmethod="dialog" formnovalidate>Cancel</button><button class="primary">Create</button></div></form></dialog>`;
+  <dialog id="rename-combo" class="app-dialog" aria-labelledby="rename-combo-title"><form method="post" action="/dashboard/combos"><h2 id="rename-combo-title">Rename combo</h2><p>Enter a new name for this combo.</p><input type="hidden" name="action" value="rename"><input type="hidden" name="name"><label>Combo name <input name="newName" required></label><div class="actions"><button formmethod="dialog" formnovalidate>Cancel</button><button class="primary">Save</button></div></form></dialog>
+  <dialog id="new-combo" class="app-dialog" aria-labelledby="new-combo-title"><form method="post" action="/dashboard/combos"><h2 id="new-combo-title">New combo</h2><p>Add model seats after you create it.</p><input type="hidden" name="action" value="create"><label>Combo name <input name="name" required placeholder="e.g. creative"></label><div class="actions"><button formmethod="dialog" formnovalidate>Cancel</button><button class="primary">Create</button></div></form></dialog>`;
   return sendHtml(res, 200, page("Combo", body, { current: "/dashboard/combos", host, flash }));
 }
 

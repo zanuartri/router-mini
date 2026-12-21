@@ -1105,3 +1105,20 @@ test("renaming a combo from the dashboard works", async () => {
   assert.match(page.text, /<b>renamed-ok<\/b>/);
   await post("action=delete&name=renamed-ok");
 });
+
+test("combos are created empty without overwriting, and can be deleted", async () => {
+  const cookie = await dashboardCookie();
+  const post = (body) => call("/dashboard/combos", { method: "POST", key: null, body, headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: router.url, Cookie: cookie } });
+  const stored = () => router.db.prepare("SELECT models FROM combos WHERE name = 'fresh'").get()?.models;
+  await post("action=create&name=fresh");
+  assert.equal(stored(), "[]");
+  const listed = await call("/v1/models");
+  assert.doesNotMatch(listed.text, /"fresh"/);
+  const chat = await call("/v1/chat/completions", { method: "POST", body: { model: "fresh", messages: [{ role: "user", content: "hi" }] } });
+  assert.equal(chat.response.status, 400);
+  await post("name=fresh&models=cmc%2Fdeepseek%2Fdeepseek-v4-flash");
+  await post("action=create&name=fresh");
+  assert.equal(stored(), '["cmc/deepseek/deepseek-v4-flash"]');
+  await post("action=delete&name=fresh");
+  assert.equal(stored(), undefined);
+});

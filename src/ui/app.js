@@ -160,7 +160,10 @@ document.addEventListener("DOMContentLoaded", () => {
       newName.select();
     }
     if (target.dataset.copyKey) navigator.clipboard.writeText(target.dataset.copyKey).then(() => { target.textContent = "Copied"; }).catch(() => { target.textContent = "Copy failed"; });
-    if (target.dataset.comboDelete) target.closest(".combo-card")?.querySelector("form[data-confirm]")?.requestSubmit();
+    if (target.dataset.comboDelete) {
+      event.preventDefault();
+      target.closest(".combo-card")?.querySelector("form[data-confirm]")?.requestSubmit();
+    }
     if (target.dataset.providerAdd) {
       const form = target.closest(".provider-card")?.querySelector(".account-form");
       if (form?.hidden) {
@@ -215,6 +218,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const dialog = $("#confirm-dialog");
     $("#confirm-title").textContent = form.dataset.confirm;
     $("#confirm-text").textContent = form.dataset.confirmText || "This cannot be undone.";
+    const ok = $("#confirm-ok");
+    ok.textContent = form.dataset.confirmButton || "Confirm";
+    ok.className = form.dataset.confirmButton ? "danger-fill" : "primary";
     dialog.returnValue = "";
     dialog.onclose = () => { if (dialog.returnValue === "ok") form.submit(); };
     dialog.showModal();
@@ -384,7 +390,7 @@ function routePicker(root) {
 async function testClick(event) {
   const button = event.target.closest?.("button[data-test]");
   if (!button) return;
-  const out = button.parentElement.querySelector(".test-out");
+  const out = button.closest(".account-row, .mrow").querySelector(".test-out");
   const params = new URLSearchParams({ kind: button.dataset.test, provider: button.dataset.provider });
   if (button.dataset.model) params.set("model", button.dataset.model);
   const card = button.closest(".provider-card, .expand");
@@ -393,16 +399,14 @@ async function testClick(event) {
   if (account) params.set("account", account);
   button.disabled = true;
   out.textContent = "Testing…";
-  out.title = "";
   out.className = "test-out";
   try {
     const response = await fetch("/dashboard/providers/test", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: params });
     const result = await response.json();
-    out.textContent = `${result.ok ? "✓" : "×"} ${result.message || ""}${result.ms ? ` · ${result.ms} ms` : ""}`;
-    out.title = out.textContent;
+    out.textContent = result.ok ? `✓ Passed${result.ms ? ` · ${result.ms} ms` : ""}` : `✕ Failed · ${result.message || "Unknown error"}`;
     out.className = `test-out ${result.ok ? "ok" : "bad"}`;
   } catch {
-    out.textContent = "× Network error";
+    out.textContent = "✕ Failed · Network error";
     out.className = "test-out bad";
   }
   button.disabled = false;

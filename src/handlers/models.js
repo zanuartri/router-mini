@@ -14,7 +14,7 @@ export function handleModels({ db }, req, res) {
   const seen = new Set();
 
   for (const combo of listCombos(db)) {
-    if (seen.has(combo.name)) continue;
+    if (!combo.models.length || seen.has(combo.name)) continue;
     seen.add(combo.name);
     data.push({ id: combo.name, object: "model", owned_by: "combo", name: combo.name });
   }

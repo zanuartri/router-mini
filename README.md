@@ -122,6 +122,9 @@ models) can be extended in Models. Configure alternate URLs only with the enviro
 `ROUTER_MINI_CHATGPT_RESPONSES_URL`, `ROUTER_MINI_CHATGPT_USAGE_URL` and
 `ROUTER_MINI_CHATGPT_MODELS_URL`.
 
+A ChatGPT stream that errors or produces no text or tool call within 120 s falls back to the next seat
+(`ROUTER_MINI_CHATGPT_FIRST_CONTENT_TIMEOUT_MS` changes the limit).
+
 ### Importing from 9router (optional)
 
 `npm run import` reads `%APPDATA%\9router\db\data.sqlite` read-only and copies Command Code

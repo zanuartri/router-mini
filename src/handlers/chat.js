@@ -9,6 +9,7 @@ import {
   accessToken,
   buildChatGPTUpstream,
   chatCompletionFromResponses,
+  holdUntilContent,
   readChatGPTError,
   redactSecrets,
   relayChatGPTStream,
@@ -32,12 +33,18 @@ function comboAttempts(db, name) {
   return combo.models;
 }
 
+function upstreamFailure(error) {
+  if (error instanceof UpstreamError) return error;
+  const message = error?.name === "TimeoutError" ? "upstream timed out" : error?.message || String(error);
+  return new UpstreamError(504, message, "upstream", true);
+}
+
 async function fetchUpstream(url, options) {
+  const limit = AbortSignal.timeout(10 * 60 * 1000);
   try {
-    return await fetch(url, { ...options, signal: AbortSignal.timeout(10 * 60 * 1000) });
+    return await fetch(url, { ...options, signal: options.signal ? AbortSignal.any([limit, options.signal]) : limit });
   } catch (error) {
-    const message = error?.name === "TimeoutError" ? "upstream timed out" : error?.message || String(error);
-    throw new UpstreamError(504, message, "upstream", true);
+    throw upstreamFailure(error);
   }
 }
 
@@ -87,12 +94,26 @@ async function attemptChatGPT({ db, config, provider, model, body, account }) {
     const send = async (refreshed) => {
       const token = await accessToken(db, row, config, refreshed);
       const built = buildChatGPTUpstream(model, body, token, row.data?.accountId, config);
-      const response = await fetchUpstream(built.url, {
-        method: "POST",
-        headers: built.headers,
-        body: JSON.stringify(built.body),
-      });
-      if (response.ok) return response;
+      // One deadline from request to first content; cleared afterwards so long answers are not cut.
+      const deadline = new AbortController();
+      const timer = setTimeout(
+        () => deadline.abort(new DOMException("no content in time", "TimeoutError")),
+        config.chatgpt.firstContentTimeoutMs,
+      );
+      let response;
+      try {
+        response = await fetchUpstream(built.url, {
+          method: "POST",
+          headers: built.headers,
+          body: JSON.stringify(built.body),
+          signal: deadline.signal,
+        });
+        if (response.ok) return await holdUntilContent(response);
+      } catch (error) {
+        throw upstreamFailure(error);
+      } finally {
+        clearTimeout(timer);
+      }
       const error = await readChatGPTError(response, db, row);
       if (error.status === 401 && !refreshed) {
         await accessToken(db, row, config, true);

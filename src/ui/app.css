@@ -421,3 +421,11 @@ main{padding:22px 16px 34px}.page-top{margin-bottom:16px}
 body:has(.providers-oauth) .page-top{display:block;height:auto}body:has(.providers-oauth) .page-top p{position:static;white-space:normal;text-align:left}}
 /* Mid widths: two model columns so ChatGPT model names and their cooldown stay readable. */
 @media(min-width:641px) and (max-width:1000px){.oauth-provider,.provider-card.oauth-provider{height:auto}.provider-card.oauth-provider .mgrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Model names wrap instead of truncating; API cards size to their content. */
+.provider-card.api-provider{height:auto}
+.provider-card.api-provider .mgrid{height:auto;max-height:168px;overflow:auto;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));grid-auto-rows:auto}
+.provider-card .mgrid .mrow{height:auto;min-height:34px;padding-block:6px}
+.provider-card .mgrid .mname{white-space:normal;overflow:visible;overflow-wrap:anywhere}
+@media(max-width:640px){.traffic{height:auto}.traffic .section-head{height:auto;flex-wrap:wrap;gap:8px}}
+[data-theme=dark] .usage-page .usage-recent summary.row .usage-result.ok{background:#1f2e24;color:var(--ok);border-color:#3b5a46}
+[data-theme=dark] .usage-page .usage-recent summary.row .usage-result.failed{background:#3a2320;color:var(--error);border-color:#6b3b35}

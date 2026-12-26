@@ -993,7 +993,8 @@ test("quota checks can be disabled, cached and given a fetch period", async () =
   assert.match(providersPage.text, /class="account-row"/);
   assert.doesNotMatch(providersPage.text, /<section class="provider-card api-provider"><header class="pc-head"><div class="pc-title"><b>DeepSeek<\/b>[\s\S]*?<div class="models-form"/);
   assert.match(providersPage.text, /class="models-head"/);
-  assert.match(providersPage.text, /placeholder="Filter 8 models"/);
+  assert.match(providersPage.text, /placeholder="Filter 9 models"/);
+  assert.match(providersPage.text, /value="gpt-6.1-terra"/);
   assert.match(providersPage.text, /OAuth · Not connected[\s\S]*Connect ChatGPT/);
   assert.match(providersPage.text, /placeholder="Filter 105 models"/);
   assert.match(providersPage.text, /placeholder="Filter 42 models"/);

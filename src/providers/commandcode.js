@@ -1,4 +1,5 @@
 import { checkProviderToolName } from "../tool-names.js";
+import { parseResetMs } from "../errors.js";
 import { withCachedTokens } from "./usage.js";
 import crypto from "node:crypto";
 
@@ -351,6 +352,8 @@ export function translateCommandCodeEvent(event, state) {
       const error = new Error(`[CommandCode error: ${message}]`);
       error.status = status >= 400 && status <= 599 ? status : 503;
       error.provider = "commandcode";
+      const resetsAtMs = parseResetMs(event, null, message);
+      if (resetsAtMs) error.resetsAtMs = resetsAtMs;
       throw error;
     }
     default:

@@ -15,10 +15,11 @@ import {
   redactSecrets,
   relayChatGPTStream,
 } from "../providers/chatgpt.js";
-import { credentialSecret, markModelCooldown, modelCooldownLeft, withAccounts } from "../credentials.js";
+import { credentialSecret, markCooldown, markModelCooldown, modelCooldownLeft, withAccounts } from "../credentials.js";
 import { getCombo, getProvider, recordUsage } from "../db.js";
 import { parseModelRef } from "../catalog.js";
 import { shouldFallback, UpstreamError, errorPayload, readUpstreamError } from "../errors.js";
+import { usageResetMs } from "../usage.js";
 import { relayOpenAIStream, sseHeaders, writeSseError } from "../stream.js";
 import { trackRequest } from "../events.js";
 
@@ -38,6 +39,19 @@ function upstreamFailure(error) {
   if (error instanceof UpstreamError) return error;
   const message = error?.name === "TimeoutError" ? "upstream timed out" : error?.message || String(error);
   return new UpstreamError(504, message, "upstream", true);
+}
+
+// A stream error arrives after SSE headers (200), so it cannot fail over this request,
+// but its reset time still parks the account/model for the next one.
+async function parkStreamError(db, parsed, account, error, combo, resolveUsageReset) {
+  if (!shouldFallback(error.status)) return;
+  const rows = getProvider(db, parsed.provider);
+  const row = rows.find((item) => item.name === account) || rows[0] || null;
+  if (!row) return;
+  let resetsAtMs = error.resetsAtMs;
+  if (!resetsAtMs && (error.status === 429 || error.status === 402)) resetsAtMs = await resolveUsageReset(parsed.provider, row);
+  markCooldown(row, error.status, parsed.model, resetsAtMs, db);
+  if (combo) markModelCooldown(parsed.provider, parsed.model, error.status, parsed.account, resetsAtMs, db, row);
 }
 
 async function fetchUpstream(url, options) {
@@ -65,7 +79,7 @@ function logAttempt(db, { provider, model, endpoint, status, httpStatus, usage, 
   });
 }
 
-async function attemptCommandCode({ db, config, provider, model, body, stream, account }) {
+async function attemptCommandCode({ db, config, provider, model, body, stream, account, resolveUsageReset = null }) {
   return withAccounts(db, provider, async (row) => {
     const built = buildCommandCodeRequest(model, body, row.data);
     const response = await fetchUpstream(`${config.upstream.commandcode.replace(/\/+$/, "")}/alpha/generate`, {
@@ -75,10 +89,10 @@ async function attemptCommandCode({ db, config, provider, model, body, stream, a
     });
     if (!response.ok) throw await readUpstreamError(response, provider);
     return { response, kind: "commandcode", row };
-  }, account, model);
+  }, account, model, resolveUsageReset);
 }
 
-async function attemptOpenAI({ db, config, provider, model, body, account }) {
+async function attemptOpenAI({ db, config, provider, model, body, account, resolveUsageReset = null }) {
   return withAccounts(db, provider, async (row) => {
     const built = buildOpenAIUpstream(provider, model, body, row, config);
     const response = await fetchUpstream(built.url, {
@@ -88,10 +102,10 @@ async function attemptOpenAI({ db, config, provider, model, body, account }) {
     });
     if (!response.ok) throw await readUpstreamError(response, provider);
     return { response, kind: "openai", row };
-  }, account, model);
+  }, account, model, resolveUsageReset);
 }
 
-async function attemptChatGPT({ db, config, provider, model, body, account }) {
+async function attemptChatGPT({ db, config, provider, model, body, account, resolveUsageReset = null }) {
   return withAccounts(db, provider, async (row) => {
     const send = async (refreshed) => {
       const token = await accessToken(db, row, config, refreshed);
@@ -124,7 +138,7 @@ async function attemptChatGPT({ db, config, provider, model, body, account }) {
       throw error;
     };
     return { response: await send(false), kind: "chatgpt", row };
-  }, account, model);
+  }, account, model, resolveUsageReset);
 }
 
 function normalizedBody(body, stream) {
@@ -174,6 +188,14 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
   let lastError = null;
   let curAccount = null;
   const label = (_provider, name) => name || null;
+  // One short usage lookup per provider+account for this request, so failover never waits on repeated API calls.
+  const resetLookups = new Map();
+  const resolveUsageReset = (provider, row) => {
+    if (!row) return Promise.resolve(null);
+    const key = provider + "|" + row.id;
+    if (!resetLookups.has(key)) resetLookups.set(key, usageResetMs(config, provider, row));
+    return resetLookups.get(key);
+  };
   for (let i = 0; i < attempts.length; i++) {
     curAccount = null;
     const ref = attempts[i];
@@ -190,10 +212,10 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
       const payload = normalizedBody(body, stream);
       const result =
         parsed.provider === "commandcode"
-          ? await attemptCommandCode({ db, config, provider: parsed.provider, model: parsed.model, body: payload, stream, account: parsed.account })
+          ? await attemptCommandCode({ db, config, provider: parsed.provider, model: parsed.model, body: payload, stream, account: parsed.account, resolveUsageReset })
           : parsed.provider === "chatgpt"
-            ? await attemptChatGPT({ db, config, provider: parsed.provider, model: parsed.model, body: payload, account: parsed.account })
-            : await attemptOpenAI({ db, config, provider: parsed.provider, model: parsed.model, body: payload, account: parsed.account });
+            ? await attemptChatGPT({ db, config, provider: parsed.provider, model: parsed.model, body: payload, account: parsed.account, resolveUsageReset })
+            : await attemptOpenAI({ db, config, provider: parsed.provider, model: parsed.model, body: payload, account: parsed.account, resolveUsageReset });
       curAccount = label(parsed.provider, result.row?.name);
 
       if (result.kind === "commandcode") {
@@ -238,6 +260,7 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
           });
           track("success", parsed.provider, 200, parsed.model, curAccount);
         } catch (error) {
+          await parkStreamError(db, parsed, curAccount, error, combo, resolveUsageReset);
           logAttempt(db, { account: curAccount,
             provider: parsed.provider,
             model: parsed.model,
@@ -305,6 +328,7 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
         });
         track("success", parsed.provider, 200, parsed.model, curAccount);
       } catch (error) {
+        await parkStreamError(db, parsed, curAccount, error, combo, resolveUsageReset);
         logAttempt(db, { account: curAccount,
           provider: parsed.provider,
           model: parsed.model,
@@ -321,7 +345,15 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
     } catch (error) {
       lastError = error;
       curAccount = label(parsed.provider, error?.account) ?? curAccount;
-      if (combo) markModelCooldown(parsed.provider, parsed.model, error.status || 502, parsed.account, error.resetsAtMs);
+      if (combo) {
+        let resetsAtMs = error.resetsAtMs;
+        const rows = getProvider(db, parsed.provider);
+        const row = rows.find((item) => item.name === (error.account || parsed.account)) || rows[0] || null;
+        if (!resetsAtMs && row && (error.status === 429 || error.status === 402)) {
+          resetsAtMs = await resolveUsageReset(parsed.provider, row);
+        }
+        markModelCooldown(parsed.provider, parsed.model, error.status || 502, parsed.account, resetsAtMs, db, row);
+      }
       logAttempt(db, { account: curAccount,
         provider: parsed.provider,
         model: parsed.model,

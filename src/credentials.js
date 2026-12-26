@@ -1,5 +1,5 @@
 import { getProvider, updateProviderData } from "./db.js";
-import { UpstreamError } from "./errors.js";
+import { MAX_RESET_MS, UpstreamError } from "./errors.js";
 
 // Accounts that hit a limit/auth failure sit out until this time (in memory; restart clears it).
 // Pick order is creation order (first added = highest priority), first non-cooled wins.
@@ -12,28 +12,32 @@ const pairCooldowns = new Map();
 
 const future = (value) => {
   const time = Number(value);
-  return Number.isFinite(time) && time > Date.now() ? time : null;
+  const now = Date.now();
+  return Number.isFinite(time) && time > now && time <= now + MAX_RESET_MS ? time : null;
 };
+
+// Long cooldowns survive restart in providers.data (the same fields ChatGPT already used); no schema migration.
+function persistCooldown(db, row, status, model, until) {
+  const long = until > Date.now() + COOLDOWN_MS[429];
+  if (!db || status === 401 || (!long && !(row.provider === "chatgpt" && status === 429))) return;
+  const data = { ...row.data };
+  if (model && (status === 429 || status === 402 || status === 403)) {
+    if (row.provider === "chatgpt") data.rateLimitedUntil = until;
+    data.modelCooldowns = { ...(data.modelCooldowns || {}), [model]: until };
+  } else {
+    data.rateLimitedUntil = until;
+  }
+  updateProviderData(db, row.id, data);
+}
 
 export function markCooldown(row, status, model = null, resetsAtMs = null, db = null) {
   const ms = COOLDOWN_MS[status];
-  const until = future(resetsAtMs) || (ms ? Date.now() + ms : null);
+  const reset = status === 429 || status === 402 ? future(resetsAtMs) : null;
+  const until = reset || (ms ? Date.now() + ms : null);
   if (!until) return false;
-  if ((status === 429 || status === 402 || status === 403) && model) {
-    pairCooldowns.set(row.id + "|" + model, until);
-    if (db && status === 429 && row.provider === "chatgpt") {
-      updateProviderData(db, row.id, {
-        ...row.data,
-        rateLimitedUntil: until,
-        modelCooldowns: { ...(row.data?.modelCooldowns || {}), [model]: until },
-      });
-    }
-  } else {
-    cooldowns.set(row.id, until);
-    if (db && status === 429 && row.provider === "chatgpt") {
-      updateProviderData(db, row.id, { ...row.data, rateLimitedUntil: until });
-    }
-  }
+  if ((status === 429 || status === 402 || status === 403) && model) pairCooldowns.set(row.id + "|" + model, until);
+  else cooldowns.set(row.id, until);
+  persistCooldown(db, row, status, model, until);
   return true;
 }
 
@@ -54,10 +58,13 @@ const modelCooldowns = new Map();
 const MODEL_COOLDOWN_MS = { 429: 600e3, 402: 600e3, 500: 120e3, 502: 120e3, 503: 120e3, 504: 120e3 };
 
 // A seat pinned to an account (@label) is parked on its own, so the same model on another account stays usable.
-export function markModelCooldown(provider, model, status, account = null, resetsAtMs = null) {
+export function markModelCooldown(provider, model, status, account = null, resetsAtMs = null, db = null, row = null) {
   const ms = MODEL_COOLDOWN_MS[status];
-  const until = future(resetsAtMs) || (ms ? Date.now() + ms : null);
-  if (until) modelCooldowns.set(provider + "|" + model + "|" + (account || ""), until);
+  const reset = status === 429 || status === 402 ? future(resetsAtMs) : null;
+  const until = reset || (ms ? Date.now() + ms : null);
+  if (!until) return;
+  modelCooldowns.set(provider + "|" + model + "|" + (account || ""), until);
+  if (row) persistCooldown(db, row, status, model, until);
 }
 
 export function modelCooldownLeft(provider, model, account = null) {
@@ -76,7 +83,7 @@ export function availableAccounts(db, provider, model = null) {
 
 // Runs fn(row) on each available account until one succeeds; only limit/auth errors move on to the next account.
 // A pinned account (route suffix @label) is the only one tried; no failover to the others.
-export async function withAccounts(db, provider, fn, account = null, model = null) {
+export async function withAccounts(db, provider, fn, account = null, model = null, resolveUsageReset = null) {
   const all = getProvider(db, provider);
   const rows = availableAccounts(db, provider, model).filter((row) => !account || row.name === account);
   if (account && !all.some((row) => row.name === account)) {
@@ -92,9 +99,13 @@ export async function withAccounts(db, provider, fn, account = null, model = nul
       return await fn(row);
     } catch (error) {
       if (error && typeof error === "object") error.account = row.name;
+      let resetsAtMs = error?.resetsAtMs;
+      if (!resetsAtMs && resolveUsageReset && (error?.status === 429 || error?.status === 402)) {
+        resetsAtMs = await resolveUsageReset(provider, row);
+      }
       // A lone API-key account keeps the old behaviour; a reset-bearing ChatGPT 429 still parks the seat for the UI.
       const keepParked = all.length < 2 && !(row.provider === "chatgpt" && error.status === 429);
-      if (keepParked || !markCooldown(row, error.status, model, error.resetsAtMs, db)) throw error;
+      if (keepParked || !markCooldown(row, error.status, model, resetsAtMs, db)) throw error;
       last = error;
     }
   }

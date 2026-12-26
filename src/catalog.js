@@ -211,6 +211,7 @@ export const MODEL_CATALOG = {
     ["gpt-6-luna[1m]", "GPT 6 Luna (1M)", 1000000, 64000],
     ["gpt-6.2-sol", "GPT 6.2 Sol", 200000, 64000],
     ["gpt-6.2-astra", "GPT 6.2 Astra", 200000, 64000],
+    ["gpt-6.1-terra", "GPT 6.1 Terra", 500000, 64000],
     ["gpt-5.6-luna", "GPT 5.6 Luna", 200000, 64000],
     ["gpt-5.6-sol", "GPT 5.6 Sol", 200000, 64000],
     ["gpt-5.6-terra", "GPT 5.6 Terra", 200000, 64000],

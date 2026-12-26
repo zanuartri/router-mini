@@ -528,9 +528,12 @@ body.sidebar-compact #chrome .theme-control .nav-icon{width:18px;height:18px}
 
 .provider-card .models-head{height:auto;min-height:32px;margin-bottom:10px;flex-wrap:wrap}
 .provider-card .models-count{margin-left:0}
-.provider-card .models-head .models-tools{display:flex;flex-wrap:wrap}
-.provider-card .models-head .model-filter{flex:1 1 160px;width:auto;order:0}
-.provider-card .models-head .models-save{order:0;white-space:nowrap}
+.provider-card .models-head .models-tools{display:flex;flex:0 1 auto;flex-wrap:nowrap;margin-left:auto}
+.provider-card .models-head .model-filter{flex:1 1 240px;min-width:0;width:240px;order:0}
+.provider-card .models-head .models-save{flex:none;order:0;white-space:nowrap}
+@media(max-width:640px){
+  .provider-card .models-head .models-tools{flex:1 0 100%;margin-left:0}
+}
 .provider-card .mgrid{height:auto;max-height:260px;grid-auto-rows:34px}
 .provider-card .model-add{height:auto}
 .provider-card .model-add input{width:100%}

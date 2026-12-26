@@ -39,8 +39,8 @@ export function handleFavicon(res, pathname) {
 
 const HOUR = 3_600_000;
 const providerName = (id) => PROVIDERS[id]?.name || id || "—";
-const clock = (ts) => new Date(ts).toLocaleTimeString("en-GB");
-const day = (ts) => new Date(ts).toLocaleDateString("en-US", { dateStyle: "medium" });
+const clock = (ts) => new Date(ts).toLocaleTimeString("en-GB", { timeZone: "Asia/Jakarta" });
+const day = (ts) => new Date(ts).toLocaleDateString("en-US", { timeZone: "Asia/Jakarta", dateStyle: "medium" });
 
 const ICONS = {
   rail: "M1 1h11v9H1z M4 5.5h5 M7.5 3.5l2 2-2 2",
@@ -407,17 +407,16 @@ function providerState(rows, id) {
 }
 
 const CLIENT_NODES = ["pi", "omp", "opencode", "other"];
-const utcTime = (ts) => new Date(ts).toLocaleTimeString("en-GB", { timeZone: "UTC" });
 const GRAPH_HOURS = 24;
 
 const journeyNode = (id, name, sub, extra = "") =>
   `<div class="journey-node${extra}" data-node="${id}"><b>${name}</b><small>${sub}</small></div>`;
 
-// Hourly provider attempts (UTC); the browser shows the last 3, 6 or 24 of them.
+// Hourly provider attempts (WIB); the browser shows the last 3, 6 or 24 of them.
 function hourlyAttempts(db) {
   const start = Math.floor(Date.now() / HOUR) * HOUR - (GRAPH_HOURS - 1) * HOUR;
   const buckets = Array.from({ length: GRAPH_HOURS }, (_, i) => ({
-    hour: new Date(start + i * HOUR).toISOString().slice(11, 13) + ":00",
+    hour: clock(start + i * HOUR).slice(0, 5),
     ok: 0,
     failed: 0,
   }));
@@ -441,7 +440,7 @@ function dashboardPage(db, events, res, host) {
   const activity = recentUsage(db, 7)
     .map((row) => {
       const ok = row.status === "ok";
-      return `<li><span class="${ok ? "good" : "error"}" aria-hidden="true">${ok ? "✓" : "×"}</span><div><b>${esc(providerName(row.provider))} <span class="mono">· ${esc(row.http_status)}</span></b><small>${esc(row.model)}${row.account ? ` · @${esc(row.account)}` : ""} · ${ok ? "Succeeded" : "Failed attempt"}</small></div><time datetime="${esc(row.ts)}">${esc(utcTime(row.ts))}</time></li>`;
+      return `<li><span class="${ok ? "good" : "error"}" aria-hidden="true">${ok ? "✓" : "×"}</span><div><b>${esc(providerName(row.provider))} <span class="mono">· ${esc(row.http_status)}</span></b><small>${esc(row.model)}${row.account ? ` · @${esc(row.account)}` : ""} · ${ok ? "Succeeded" : "Failed attempt"}</small></div><time datetime="${esc(row.ts)}">${esc(clock(row.ts))}</time></li>`;
     })
     .join("");
   const buckets = esc(JSON.stringify(hourlyAttempts(db)));
@@ -713,7 +712,7 @@ function usagePage(db, res, host) {
     })
     .join("");
   const errorRates = buckets.map((b) => percent(b.failed, b.requests));
-  const body = `<div class="usage-page"><div class="top page-top usage-page-top"><h1>Usage</h1><p>Last 24 hours, hourly, local time</p></div>
+  const body = `<div class="usage-page"><div class="top page-top usage-page-top"><h1>Usage</h1><p>Last 24 hours, hourly, WIB</p></div>
   <div class="metrics usage-metrics" aria-label="Usage totals"><div class="metric"><small>Tokens</small><b>${compact(total("tokens"))}</b><small>input and output</small></div><div class="metric"><small>Requests</small><b>${requests}</b><small>every fallback attempt counts</small></div><div class="metric"><small>Error rate</small><b>${percent(failed, requests)}%</b><small>${failed} failed requests</small></div></div>
   <div class="charts usage-charts">${lineChart("Tokens over time", buckets.map((b) => b.tokens), labels, "tokens")}${lineChart("Requests over time", buckets.map((b) => b.requests), labels, "requests")}<figure class="chart"><figcaption><h2>Requests by provider</h2></figcaption><ol class="provider-bars">${bars}</ol></figure>${lineChart("Error rate over time (%)", errorRates, labels, "%")}</div>
   <section class="quota-section dashboard-quota usage-quota"><h2 class="usage-section-title">Provider limits &amp; balances</h2>${quotaSettingsForm(db)}${quotaGrid(db)}</section>
@@ -821,7 +820,7 @@ function keysPage(db, res, method, rawBody, host) {
       const action = row.active
         ? `<p>Revoking stops this client immediately.</p><form method="post" action="/dashboard/keys" data-confirm="Revoke key" data-confirm-text="Clients using this key will lose access."><input type="hidden" name="action" value="revoke"><input type="hidden" name="id" value="${esc(row.id)}"><button class="danger">Revoke key</button></form>`
         : "<p>This key has been revoked.</p>";
-      return `<details><summary class="row key-row"><span class="key-chevron" aria-hidden="true">▸</span><span class="key-name"><b>${esc(row.name)}</b><small>${esc(row.prefix)}</small></span><span class="key-status ${row.active ? "active" : "revoked"}">${row.active ? "Active" : "Revoked"}</span><span class="key-date">Created ${esc(new Date(row.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }))}</span></summary><div class="expand">${action}</div></details>`;
+      return `<details><summary class="row key-row"><span class="key-chevron" aria-hidden="true">▸</span><span class="key-name"><b>${esc(row.name)}</b><small>${esc(row.prefix)}</small></span><span class="key-status ${row.active ? "active" : "revoked"}">${row.active ? "Active" : "Revoked"}</span><span class="key-date">Created ${esc(new Date(row.created_at).toLocaleDateString("en-GB", { timeZone: "Asia/Jakarta", day: "numeric", month: "short", year: "numeric" }))}</span></summary><div class="expand">${action}</div></details>`;
     })
     .join("");
   const body = `<div class="top page-top key-page-top"><h1>API key</h1><button type="button" class="primary" data-open="new-key">Create key</button></div>

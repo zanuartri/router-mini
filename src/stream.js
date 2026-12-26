@@ -1,3 +1,5 @@
+import { checkProviderToolName } from "./tool-names.js";
+
 export function sseHeaders(res) {
   res.writeHead(200, {
     "Content-Type": "text/event-stream; charset=utf-8",
@@ -7,37 +9,54 @@ export function sseHeaders(res) {
   });
 }
 
-function parseUsageFromLine(line) {
-  const trimmed = line.trim();
-  if (!trimmed.startsWith("data:")) return null;
-  const json = trimmed.slice(5).trim();
-  if (!json || json === "[DONE]") return null;
-  try {
-    return JSON.parse(json)?.usage || null;
-  } catch {
-    return null;
-  }
-}
-
-export async function relayOpenAIStream(upstream, res, onUsage, onDone) {
+export async function relayOpenAIStream(upstream, res, onUsage, onDone, offered, provider) {
   const decoder = new TextDecoder();
   let buffer = "";
   let usage = null;
+  const pending = [];
+  const names = new Map();
+
+  function forward(frame) {
+    const data = frame.split(/\r?\n/).filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trimStart()).join("\n");
+    let chunk;
+    try {
+      chunk = JSON.parse(data);
+    } catch {
+      // Comments and the [DONE] marker have no JSON payload.
+    }
+    if (chunk?.usage) usage = chunk.usage;
+    for (const choice of chunk?.choices || []) {
+      const delta = choice.delta;
+      const calls = delta?.tool_calls || [];
+      if (delta?.function_call) calls.push({ index: "legacy", function: delta.function_call });
+      for (const call of calls) {
+        const key = `${choice.index ?? 0}:${call.index ?? 0}`;
+        const part = call.function?.name ?? "";
+        if (typeof part !== "string") checkProviderToolName(part, offered, provider);
+        const name = (names.get(key) || "") + part;
+        if (name.length > 128) checkProviderToolName(name, offered, provider);
+        names.set(key, name);
+      }
+    }
+    if (names.size) pending.push(frame);
+    else res.write(frame);
+  }
+
   try {
     for await (const part of upstream.body) {
-      res.write(part);
       buffer += decoder.decode(part, { stream: true });
-      let idx;
-      while ((idx = buffer.indexOf("\n")) >= 0) {
-        const line = buffer.slice(0, idx);
-        buffer = buffer.slice(idx + 1);
-        const found = parseUsageFromLine(line);
-        if (found) usage = found;
+      let boundary;
+      while ((boundary = /\r?\n\r?\n/.exec(buffer))) {
+        const end = boundary.index + boundary[0].length;
+        forward(buffer.slice(0, end));
+        buffer = buffer.slice(end);
       }
     }
     buffer += decoder.decode();
-    const found = parseUsageFromLine(buffer);
-    if (found) usage = found;
+    if (buffer) forward(buffer);
+    for (const name of names.values()) checkProviderToolName(name, offered, provider);
+    for (const frame of pending) res.write(frame);
   } finally {
     onUsage?.(usage);
   }

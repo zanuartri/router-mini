@@ -412,7 +412,7 @@ function quotaText(q) {
 
 function absoluteResetText(value) {
   const time = Date.parse(value);
-  return Number.isFinite(time) ? `Resets ${new Date(time).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}` : "";
+  return Number.isFinite(time) ? `Resets ${new Date(time).toLocaleString("en-US", { timeZone: "Asia/Jakarta", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}` : "";
 }
 
 function resetText(value, now = Date.now()) {
@@ -420,7 +420,7 @@ function resetText(value, now = Date.now()) {
   if (!Number.isFinite(time) || time <= now) return "";
   const minutes = Math.floor((time - now) / 60000);
   if (minutes < 24 * 60) return `Resets in ${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-  return `Resets ${new Date(time).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}`;
+  return `Resets ${new Date(time).toLocaleString("en-US", { timeZone: "Asia/Jakarta", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })}`;
 }
 
 function quotaDisplayText(q) {
@@ -539,7 +539,7 @@ async function loadQuotas(refresh, provider = "all") {
   const note = document.getElementById("quota-updated");
   const seconds = Math.max(15, Number(payload.intervalSeconds) || 60);
   if (note) {
-    note.textContent = `Updated ${new Date(payload.fetchedAt).toLocaleTimeString("en-US")} · cached for ${seconds} seconds.`;
+    note.textContent = `Updated ${new Date(payload.fetchedAt).toLocaleTimeString("en-US", { timeZone: "Asia/Jakarta" })} · cached for ${seconds} seconds.`;
   }
   const schedule = () => {
     quotaTimer = setTimeout(() => (document.hidden ? schedule() : loadQuotas(false)), seconds * 1000);
@@ -822,7 +822,7 @@ function routeMap() {
     activity.prepend(el("li", {},
       el("span", { className: color, textContent: icon }),
       el("div", {}, el("b", { textContent: `${name} ` }, el("span", { className: "mono", textContent: `· ${status}` })), el("small", { textContent: summary })),
-      el("time", { dateTime: time.toISOString(), textContent: time.toLocaleTimeString("en-GB", { timeZone: "UTC" }) })));
+      el("time", { dateTime: time.toISOString(), textContent: time.toLocaleTimeString("en-GB", { timeZone: "Asia/Jakarta" }) })));
     while (activity.children.length > 7) activity.lastElementChild.remove();
   }
 
@@ -901,7 +901,7 @@ function routeMap() {
   };
 }
 
-// Hourly provider attempts, drawn from server-rendered buckets (UTC); the select picks how many hours to show.
+// Hourly provider attempts, drawn from server-rendered buckets (WIB); the select picks how many hours to show.
 function providerAttemptScale(buckets) {
   const max = Math.max(0, ...buckets.map((bucket) => bucket.ok + bucket.failed));
   const axisMax = Math.max(18, Math.ceil(max / 3) * 3);
@@ -923,7 +923,7 @@ function traffic() {
     const buckets = all.slice(-Number(select.dataset.value));
     const total = buckets.reduce((n, b) => n + b.ok + b.failed, 0);
     const failed = buckets.reduce((n, b) => n + b.failed, 0);
-    summary.textContent = total ? `${total} attempts · ${failed} failed · UTC` : "No attempts in this period";
+    summary.textContent = total ? `${total} attempts · ${failed} failed · WIB` : "No attempts in this period";
     const { axis: ticks, heights } = providerAttemptScale(buckets);
     const axis = el("div", { className: "traffic-axis mono" }, ...ticks.map((v) => el("span", { textContent: String(v) })));
     axis.setAttribute("aria-hidden", "true");
@@ -933,12 +933,12 @@ function traffic() {
       const stack = el("div", { className: "traffic-stack" });
       stack.append(el("i", { style: `height:${heights[i].ok}%` }), el("i", { className: "failed", style: `height:${heights[i].failed}%` }));
       const label = i % labelEvery === 0 ? b.hour : "";
-      return el("div", { className: "traffic-bucket", title: `${b.hour} UTC · ${b.ok} succeeded · ${b.failed} failed` }, stack, el("time", { textContent: label }));
+      return el("div", { className: "traffic-bucket", title: `${b.hour} WIB · ${b.ok} succeeded · ${b.failed} failed` }, stack, el("time", { textContent: label }));
     }));
     const plot = el("div", { className: "traffic-plot" }, axis, columns);
     plot.setAttribute("aria-hidden", "true");
     const table = el("table", {},
-      el("thead", {}, el("tr", {}, ...["Hour (UTC)", "Succeeded", "Failed"].map((t) => el("th", { scope: "col", textContent: t })))),
+      el("thead", {}, el("tr", {}, ...["Hour (WIB)", "Succeeded", "Failed"].map((t) => el("th", { scope: "col", textContent: t })))),
       el("tbody", {}, ...buckets.map((b) => el("tr", {}, el("td", { textContent: b.hour }), el("td", { textContent: String(b.ok) }), el("td", { textContent: String(b.failed) })))));
     table.setAttribute("aria-label", "Provider attempts by hour");
     const open = root.querySelector("details")?.open;

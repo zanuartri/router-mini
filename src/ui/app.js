@@ -291,7 +291,7 @@ function routePicker(root) {
   let routes = field.value.split("\n").map((line) => line.trim()).filter(Boolean);
   let dragFrom = -1;
   const move = (from, to) => {
-    if (to < 0 || to >= routes.length || from === to) return;
+    if (from < 0 || to < 0 || to >= routes.length || from === to) return;
     routes.splice(to, 0, routes.splice(from, 1)[0]);
     render(to);
   };
@@ -315,10 +315,10 @@ function routePicker(root) {
         const modelId = route.split("/").slice(1).join("/").split("@")[0];
         li.append(grip, el("span", { className: "num", textContent: String(i + 1) }), el("span", { className: "seat-name" }, el("b", { textContent: modelId }), el("small", { textContent: box?.dataset.provider || route.split("/")[0] })), el("span", { className: "seat-account", textContent: account }), button("Remove", `Remove ${route}`, () => { routes.splice(i, 1); render(); }));
         grip.addEventListener("dragstart", (event) => { dragFrom = i; li.classList.add("dragging"); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", route); });
-        li.addEventListener("dragend", () => li.classList.remove("dragging"));
+        li.addEventListener("dragend", () => { dragFrom = -1; li.classList.remove("dragging"); });
         li.addEventListener("dragover", (event) => { event.preventDefault(); li.classList.add("over"); });
         li.addEventListener("dragleave", () => li.classList.remove("over"));
-        li.addEventListener("drop", (event) => { event.preventDefault(); move(dragFrom, i); });
+        li.addEventListener("drop", (event) => { event.preventDefault(); li.classList.remove("over"); move(dragFrom, i); dragFrom = -1; });
         return li;
       }),
     );
@@ -374,16 +374,6 @@ function routePicker(root) {
   // Enter in the filter must not submit the form.
   filter?.addEventListener("keydown", (event) => { if (event.key === "Enter") event.preventDefault(); });
   render();
-  const form = root.closest("form");
-  if (form?.querySelector('input[name="name"]')?.value) {
-    let timer;
-    const save = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => fetch(form.action, { method: "POST", body: new FormData(form) }), 250);
-    };
-    root.addEventListener("click", (event) => { if (event.target.closest(".seat-row button, .seat-add-button")) save(); });
-    list.addEventListener("drop", save);
-  }
 }
 
 // Provider "Test key" / "Test" buttons: one POST per click, result shown next to the button.

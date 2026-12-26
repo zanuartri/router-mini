@@ -517,3 +517,13 @@ dialog.app-dialog{box-sizing:border-box;width:min(460px,calc(100% - 32px));heigh
 .combo-card .seat-row{height:auto}
 .combo-card .seat-name b{white-space:normal;overflow:visible;overflow-wrap:anywhere}
 @media(max-width:640px){.combo-card .seat-row{grid-template-columns:16px 20px minmax(0,1fr) fit-content(84px)}.combo-card .seat-account{min-width:0;white-space:normal;overflow-wrap:anywhere;border-radius:12px}}
+
+/* Keep collapsed footer controls on the same grid as the navigation. */
+.sidebar-compact .sidebar-divider{display:none}
+body.sidebar-compact #chrome .theme-control{position:static;flex-direction:column;align-self:center;gap:4px;margin-top:auto}
+body.sidebar-compact #chrome .theme-control :is(.theme-launch,.exit){width:40px;height:44px;min-height:44px;padding:0;justify-content:center}
+body.sidebar-compact #chrome .theme-control .nav-icon{width:18px;height:18px}
+@media(max-width:640px){
+  body.sidebar-compact #chrome nav{width:40px;margin-inline:auto}
+  body.sidebar-compact #chrome .theme-control form{width:40px}
+}

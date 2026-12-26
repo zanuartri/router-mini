@@ -1,6 +1,7 @@
 import { getProvider } from "./db.js";
 import { accessToken, CHATGPT_CLI_VERSION } from "./providers/chatgpt.js";
 import { cooldownLeft } from "./credentials.js";
+import { MAX_RESET_MS } from "./errors.js";
 
 const QUOTA_NAMES = { rolling: "Rolling", weekly: "Weekly", monthly: "Monthly" };
 export const COMMAND_CODE_CREDIT_LIMITS = { CommandCode: 10 };
@@ -43,26 +44,50 @@ export async function getQuota(db, config, provider) {
   return main;
 }
 
-export async function quotaForAccount(config, provider, row, db) {
+export async function quotaForAccount(config, provider, row, db, timeoutMs = 20000) {
   try {
-    if (provider === "commandcode") return await commandCodeQuota(config, row);
-    if (provider === "opencode-go") return await openCodeGoQuota(config, row);
-    if (provider === "deepseek") return await deepseekQuota(config, row);
-    if (provider === "openrouter") return await openRouterQuota(config, row);
-    if (provider === "chatgpt") return await chatgptQuota(config, row, db);
+    if (provider === "commandcode") return await commandCodeQuota(config, row, timeoutMs);
+    if (provider === "opencode-go") return await openCodeGoQuota(config, row, timeoutMs);
+    if (provider === "deepseek") return await deepseekQuota(config, row, timeoutMs);
+    if (provider === "openrouter") return await openRouterQuota(config, row, timeoutMs);
+    if (provider === "chatgpt") return await chatgptQuota(config, row, db, timeoutMs);
     return { provider, ok: false, message: "Unknown provider." };
   } catch (error) {
     return { provider, ok: false, message: error.message };
   }
 }
 
-async function commandCodeQuota(config, row) {
+// ponytail: one short quota snapshot per failed request; a cached/stale Usage response can overestimate a cooldown.
+export async function usageResetMs(config, provider, row, timeoutMs = 2500) {
+  if (!config || !row) return null;
+  let timer;
+  try {
+    const result = await Promise.race([
+      quotaForAccount(config, provider, row, null, timeoutMs),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("usage lookup timed out")), timeoutMs + 100);
+      }),
+    ]);
+    const now = Date.now();
+    const resets = (result.quotas || [])
+      .filter((q) => !q.isBalance && Number(q.total) > 0 && Number(q.used) >= Number(q.total) && q.resetAt)
+      .map((q) => Date.parse(q.resetAt))
+      .filter((ms) => Number.isFinite(ms) && ms > now && ms <= now + MAX_RESET_MS);
+    return resets.length ? Math.max(...resets) : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function commandCodeQuota(config, row, timeoutMs = 20000) {
   const base = config.upstream.commandcode.replace(/\/+$/, "");
   const headers = { ...authHeaders(row), "User-Agent": "cli", Accept: "application/json" };
   const [whoami, credits, subs] = await Promise.all([
-    fetch(`${base}/alpha/whoami?limits=1`, { headers, signal: AbortSignal.timeout(20000) }),
-    fetch(`${base}/alpha/billing/credits`, { headers, signal: AbortSignal.timeout(20000) }),
-    fetch(`${base}/alpha/billing/subscriptions`, { headers, signal: AbortSignal.timeout(20000) }),
+    fetch(`${base}/alpha/whoami?limits=1`, { headers, signal: AbortSignal.timeout(timeoutMs) }),
+    fetch(`${base}/alpha/billing/credits`, { headers, signal: AbortSignal.timeout(timeoutMs) }),
+    fetch(`${base}/alpha/billing/subscriptions`, { headers, signal: AbortSignal.timeout(timeoutMs) }),
   ]);
   if (whoami.status === 401 || whoami.status === 403) {
     return { provider: "commandcode", ok: false, plan: "Command Code", message: "Authentication failed. Check the API key." };
@@ -114,11 +139,11 @@ async function commandCodeQuota(config, row) {
   return { provider: "commandcode", ok: true, plan: planId, quotas };
 }
 
-async function openCodeGoQuota(config, row) {
+async function openCodeGoQuota(config, row, timeoutMs = 20000) {
   const base = config.upstream["opencode-go"].replace(/\/+$/, "");
   const response = await fetch(`${base}/v1/usage`, {
     headers: { ...authHeaders(row), Accept: "application/json" },
-    signal: AbortSignal.timeout(20000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (response.status === 401) {
     return { provider: "opencode-go", ok: false, plan: "OpenCode Go", message: "Authentication failed. Check the API key." };
@@ -140,11 +165,11 @@ async function openCodeGoQuota(config, row) {
   return { provider: "opencode-go", ok: true, plan: "OpenCode Go", quotas };
 }
 
-async function deepseekQuota(config, row) {
+async function deepseekQuota(config, row, timeoutMs = 20000) {
   const base = config.upstream.deepseek.replace(/\/+$/, "");
   const response = await fetch(`${base}/user/balance`, {
     headers: { ...authHeaders(row), Accept: "application/json" },
-    signal: AbortSignal.timeout(20000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (response.status === 401 || response.status === 403) {
     return { provider: "deepseek", ok: false, plan: "DeepSeek", message: "Authentication failed. Check the API key." };
@@ -164,7 +189,7 @@ async function deepseekQuota(config, row) {
   return { provider: "deepseek", ok: json.is_available !== false, plan: json.is_available === false ? "DeepSeek (insufficient balance)" : "DeepSeek", quotas };
 }
 
-async function chatgptQuota(config, row, db) {
+async function chatgptQuota(config, row, db, timeoutMs = 20000) {
   const token = await accessToken(db, row, config);
   const headers = {
     Authorization: `Bearer ${token}`,
@@ -173,7 +198,7 @@ async function chatgptQuota(config, row, db) {
     "User-Agent": `codex_cli_rs/${CHATGPT_CLI_VERSION}`,
   };
   if (row.data?.accountId) headers["ChatGPT-Account-ID"] = row.data.accountId;
-  const response = await fetch(config.chatgpt.usageUrl, { headers, signal: AbortSignal.timeout(20000) });
+  const response = await fetch(config.chatgpt.usageUrl, { headers, signal: AbortSignal.timeout(timeoutMs) });
   if (response.status === 401 || response.status === 403) {
     return { provider: "chatgpt", ok: false, plan: row.data?.plan || "ChatGPT", message: "Authentication failed. Reconnect this ChatGPT account." };
   }
@@ -197,10 +222,10 @@ async function chatgptQuota(config, row, db) {
   return { provider: "chatgpt", ok: true, plan: json.plan_type || row.data?.plan || "ChatGPT", quotas, status: cooldownLeft(row) > 0 ? `Cooldown · ${Math.ceil(cooldownLeft(row) / 60000)} min` : "Active" };
 }
 
-async function openRouterQuota(config, row) {
+async function openRouterQuota(config, row, timeoutMs = 20000) {
   const base = config.upstream.openrouter.replace(/\/+$/, "");
   const headers = { ...authHeaders(row), Accept: "application/json", "HTTP-Referer": "http://127.0.0.1:20129", "X-Title": "router-mini" };
-  const response = await fetch(`${base}/credits`, { headers, signal: AbortSignal.timeout(20000) });
+  const response = await fetch(`${base}/credits`, { headers, signal: AbortSignal.timeout(timeoutMs) });
   if (response.status === 401 || response.status === 403) {
     return { provider: "openrouter", ok: false, plan: "OpenRouter", message: "Authentication failed. Check the API key." };
   }

@@ -3,7 +3,7 @@ import { withCachedTokens } from "./usage.js";
 import crypto from "node:crypto";
 import { getSessionSecret } from "../auth.js";
 import { listProviders, setProviderActive, updateProviderData, upsertProvider } from "../db.js";
-import { shouldFallback, UpstreamError } from "../errors.js";
+import { parseResetMs, shouldFallback, UpstreamError } from "../errors.js";
 
 // Public OAuth client used by the Codex CLI. It is not a secret.
 export const CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
@@ -344,35 +344,6 @@ export function buildChatGPTUpstream(model, body, token, accountId, config) {
   return { url: trim(config.chatgpt.responsesUrl), headers, body: request };
 }
 
-function futureTime(value) {
-  const time = Number(value);
-  return Number.isFinite(time) && time > Date.now() ? time : null;
-}
-
-function resetFromPayload(payload, headers) {
-  const error = payload?.error || payload || {};
-  const now = Date.now();
-  const candidates = [
-    futureTime(Number(error.resets_at) * 1000),
-    futureTime(error.resets_at_ms),
-    futureTime(Date.parse(error.reset_at)),
-    futureTime(Date.parse(error.resets_at)),
-    futureTime(now + Number(error.resets_in_seconds) * 1000),
-    futureTime(now + Number(error.retry_after_seconds) * 1000),
-  ];
-  const retryAfter = headers.get?.("retry-after");
-  if (retryAfter) {
-    const seconds = Number(retryAfter);
-    candidates.push(futureTime(now + (Number.isFinite(seconds) ? seconds * 1000 : Date.parse(retryAfter))));
-  }
-  const resetHeader = headers.get?.("x-reset-at") || headers.get?.("x-ratelimit-reset");
-  if (resetHeader) {
-    const raw = Number(resetHeader);
-    candidates.push(futureTime(raw > 1e12 ? raw : raw * 1000));
-  }
-  return candidates.find(Boolean) || null;
-}
-
 export async function readChatGPTError(response, db, row) {
   const text = await response.text();
   let payload = {};
@@ -388,7 +359,7 @@ export async function readChatGPTError(response, db, row) {
     "chatgpt",
     shouldFallback(response.status),
   );
-  const resetsAtMs = resetFromPayload(payload, response.headers);
+  const resetsAtMs = parseResetMs(payload, response.headers, raw);
   if (resetsAtMs) error.resetsAtMs = resetsAtMs;
   return error;
 }
@@ -536,7 +507,10 @@ function applyEvent(state, event) {
   }
   if (event.type === "error" || event.type === "response.failed") {
     const message = event.message || event.error?.message || "ChatGPT stream failed";
-    throw new UpstreamError(event.type === "error" && event.code === "usage_limit_reached" ? 429 : 502, `[chatgpt] ${String(message).slice(0, 500)}`, "chatgpt", true);
+    const error = new UpstreamError(event.type === "error" && event.code === "usage_limit_reached" ? 429 : 502, `[chatgpt] ${String(message).slice(0, 500)}`, "chatgpt", true);
+    const resetsAtMs = parseResetMs(event, null, message);
+    if (resetsAtMs) error.resetsAtMs = resetsAtMs;
+    throw error;
   }
 }
 

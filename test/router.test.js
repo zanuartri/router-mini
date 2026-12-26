@@ -858,7 +858,18 @@ test("enabled models drive the Combo picker, are seeded from existing combos, an
   assert.equal((await form("/dashboard/providers/models", `provider=deepseek&model=${encodeURIComponent(model)}`)).response.status, 303);
   assert.ok((await picker()).includes(`data-route="${route}"`));
   assert.ok((await picker()).includes('data-route="cmc/deepseek/deepseek-v4-flash"'));
-  assert.ok((await call("/dashboard/providers", { key: null, headers: { Cookie: cookie } })).text.includes('data-test="model"'));
+  const providerPage = (await call("/dashboard/providers", { key: null, headers: { Cookie: cookie } })).text;
+  assert.ok(providerPage.includes('data-test="model"'));
+  assert.match(providerPage, /<form class="models-form" method="post" action="\/dashboard\/providers\/models">[^]*?<button class="models-save" type="submit">Save models<\/button>/);
+
+  const custom = "qa/custom-model";
+  const customRoute = `${PROVIDERS.deepseek.aliases.at(-1)}/${custom}`;
+  const added = await form("/dashboard/providers/models", `provider=deepseek&action=add&model=${encodeURIComponent(custom)}`);
+  assert.match(added.response.headers.get("location"), /notice=Added/);
+  assert.ok((await picker()).includes(`data-route="${customRoute}"`));
+  await form("/dashboard/providers/models", `provider=deepseek&model=${encodeURIComponent(model)}`);
+  assert.ok(!(await picker()).includes(`data-route="${customRoute}"`));
+  assert.ok((await picker()).includes(`data-route="${route}"`));
 
   upsertProvider(router.db, "deepseek", "apiKey", { apiKey: "bad-key" }, "ds-bad");
   upsertProvider(router.db, "deepseek", "apiKey", { apiKey: "gone-key" }, "ds-gone");

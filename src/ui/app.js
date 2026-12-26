@@ -87,29 +87,6 @@ function initSelects(root = document) {
 document.addEventListener("DOMContentLoaded", () => {
   const $ = (selector) => document.querySelector(selector);
   applyTheme(document.documentElement.dataset.theme);
-  let modelSaveTimer;
-  let modelSaveRequest = Promise.resolve();
-  document.addEventListener("change", (event) => {
-    const checkbox = event.target.closest(".models-form input[name=\"model\"]");
-    if (!checkbox) return;
-    clearTimeout(modelSaveTimer);
-    modelSaveTimer = setTimeout(() => {
-      const form = checkbox.form;
-      const values = new FormData(form);
-      modelSaveRequest = modelSaveRequest
-        .then(() => fetch(form.action, { method: "POST", body: values }))
-        .then((response) => { if (!response.ok) throw new Error(String(response.status)); })
-        .then(() => {
-          const count = form.querySelector(".models-count");
-          if (count) {
-            const boxes = [...form.querySelectorAll('input[name="model"]')];
-            count.textContent = `${boxes.filter((box) => box.checked).length} of ${boxes.length} enabled`;
-          }
-          $("#result").textContent = "Models saved.";
-        })
-        .catch(() => { $("#result").textContent = "Could not save models."; });
-    }, 180);
-  });
   document.addEventListener("input", (event) => {
     const filter = event.target.closest(".model-filter");
     if (!filter) return;

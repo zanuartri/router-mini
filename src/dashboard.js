@@ -488,8 +488,6 @@ function renderProviderDetails(id, rows, quotaOn, db) {
       return cooldownText(limitLeft(row));
     };
     const llmModels = (MODEL_CATALOG[id] || []).filter((entry) => (entry[4] || "llm") === "llm");
-    const visibleLimit = oauth || id === "deepseek" ? 4 : Infinity;
-    const shownModels = llmModels.slice(0, visibleLimit);
     const modelCount = llmModels.length;
     const accountRows = matching
       .map(
@@ -501,25 +499,23 @@ function renderProviderDetails(id, rows, quotaOn, db) {
       ? `<div class="account-list">${accountRows || '<p class="accounts-empty">No accounts yet.</p>'}</div>${oauth ? `<form class="account-add" data-chatgpt-connect method="get" action="/dashboard/providers/chatgpt/connect"><label>Label</label><input name="label" required maxlength="40" placeholder="e.g. luna-main"><button class="primary">Connect ChatGPT</button>${matching.some((row) => !row.active && row.data?.needsReconnect) ? '<small class="reconnect-hint">Connect again with the same label to replace this account.</small>' : ""}</form>` : ""}`
       : "";
     const enabledSet = enabledModels(db);
-    const modelRows = shownModels
+    const modelRows = llmModels
       .map(
         ([model, label]) =>
           `<div class="mrow" data-model-search="${esc(`${model} ${label}`.toLowerCase())}" title="${esc(model)}"><input type="checkbox" name="model" value="${esc(model)}" aria-label="Enable ${esc(label)}" title="Tick to show in Combo"${enabledSet.has(`${id}|${model}`) ? " checked" : ""}><span class="mname">${esc(model)}${modelCool(model)}</span><span class="test-cell"><button type="button" class="model-test" title="Test sends one short real request, a few tokens of credit." data-test="model" data-provider="${id}" data-model="${esc(model)}"${matching.length ? "" : " disabled"}>Test</button></span><span class="test-out" role="status"></span></div>`,
       )
       .join("");
-    const enabledCount = shownModels.filter(([model]) => enabledModels(db).has(`${id}|${model}`)).length;
-    const totalModels = shownModels.length;
-    const hiddenModelInputs = visibleLimit === Infinity ? "" : llmModels.slice(visibleLimit).map(([model]) => `<input type="checkbox" name="model" value="${esc(model)}" hidden${enabledModels(db).has(`${id}|${model}`) ? " checked" : ""}>`).join("");
-    const subtitle = oauth && !matching.length ? "OAuth · Not connected" : oauth ? `OAuth · ${matching.length} ${matching.length === 1 ? "account" : "accounts"} · ${enabledCount} of ${totalModels} models enabled` : matching.length ? `API key · ${matching.length} ${matching.length === 1 ? "account" : "accounts"} · ${enabledCount} of ${totalModels} models enabled` : "API key · No accounts yet";
+    const enabledCount = llmModels.filter(([model]) => enabledSet.has(`${id}|${model}`)).length;
+    const subtitle = oauth && !matching.length ? "OAuth · Not connected" : oauth ? `OAuth · ${matching.length} ${matching.length === 1 ? "account" : "accounts"} · ${enabledCount} of ${modelCount} models enabled` : matching.length ? `API key · ${matching.length} ${matching.length === 1 ? "account" : "accounts"} · ${enabledCount} of ${modelCount} models enabled` : "API key · No accounts yet";
     const risk = oauth ? '<p class="chatgpt-risk">Uses a private ChatGPT endpoint. It may change or be blocked.</p>' : "";
-    const modelsSection = keyed && (oauth || matching.length)
-      ? `<form class="models-form" method="post" action="/dashboard/providers/models"><input type="hidden" name="provider" value="${id}"><div class="models-head"><b class="models-label">Models</b><b class="models-count">${enabledCount} of ${totalModels} enabled</b><div class="models-tools"><input class="model-filter" type="search" placeholder="Filter ${modelCount} models" aria-label="Filter ${modelCount} models"></div></div>${hiddenModelInputs}<div class="mgrid">${modelRows}</div></form>${risk}${!oauth ? `<form class="model-add" method="post" action="/dashboard/providers/models"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><input name="model" required maxlength="100" placeholder="Add model by id (not in the catalog yet), e.g. vendor/model-name"><button class="primary">Add model</button></form>` : ""}`
+    const modelsSection = keyed
+      ? `<form class="models-form" method="post" action="/dashboard/providers/models"><input type="hidden" name="provider" value="${id}"><div class="models-head"><b class="models-label">Models</b><b class="models-count">${enabledCount} of ${modelCount} enabled</b><div class="models-tools"><input class="model-filter" type="search" placeholder="Filter ${modelCount} models" aria-label="Filter ${modelCount} models"><button class="models-save" type="submit">Save models</button></div></div><div class="mgrid">${modelRows}</div></form>${risk}<form class="model-add" method="post" action="/dashboard/providers/models"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><input name="model" aria-label="Model ID" required maxlength="100" placeholder="Add model by id (not in the catalog yet), e.g. vendor/model-name"><button class="primary" type="submit">Add model</button></form>`
       : "";
     const anyActive = matching.some((row) => row.active);
     const toggle = matching.length
       ? `<form method="post" action="/dashboard/providers/toggle"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="active" value="${anyActive ? "0" : "1"}"><button>${anyActive ? "Disable provider" : "Enable provider"}</button></form>`
       : "";
-    const accountsContent = matching.length || oauth ? accounts : `<p class="empty-accounts">API key · No accounts yet</p><p class="no-account-note">No account connected. Add an API key to load this provider's models and enable them for Combo.</p>`;
+    const accountsContent = matching.length || oauth ? accounts : `<p class="empty-accounts">API key · No accounts yet</p><p class="no-account-note">No account connected. Add an API key to route requests through this provider.</p>`;
     const addForm = oauth ? "" : `<div class="account-form" hidden><form class="account-add" method="post" action="/dashboard/providers/key"><input type="hidden" name="provider" value="${id}"><input type="hidden" name="action" value="add"><label>Label<input name="label" required maxlength="40" placeholder="e.g. cmc2"></label><label>API key<input type="password" name="key" required placeholder="Paste key" autocomplete="new-password"></label><button type="reset" data-provider-cancel>Cancel</button><button class="primary">Add account</button></form></div>`;
     const bodyQuota = `${quotaOn ? `<span data-quota="${id}" class="skeleton sk-inline" aria-label="Loading quota"></span>` : `<span data-quota="${id}">off</span>`}`;
     const headerAdd = oauth ? "" : `<button class="pc-add" type="button" data-provider-add="${id}" aria-expanded="false">Add account</button>`;

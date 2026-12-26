@@ -749,6 +749,7 @@ function modelOrder(db, models) {
 
 function combosPage(db, res, method, rawBody, host) {
   let flash = null;
+  let editedCombo;
   if (method === "POST") {
     const params = new URLSearchParams(rawBody || "");
     const name = (params.get("name") || "").trim();
@@ -771,6 +772,7 @@ function combosPage(db, res, method, rawBody, host) {
         setCombo(db, name, []);
         flash = { ok: true, message: `Created combo ${name}.` };
       } else {
+        editedCombo = name;
         const models = (params.get("models") || "")
           .split("\n")
           .map((line) => line.trim())
@@ -791,7 +793,7 @@ function combosPage(db, res, method, rawBody, host) {
     .sort((a, b) => Number(b.name === "default") - Number(a.name === "default") || a.name.localeCompare(b.name))
     .map((combo, index) => {
       const name = esc(combo.name);
-      return `<details class="combo-card" name="combo-list"${index === 0 ? " open" : ""}><summary class="combo-summary"><span class="combo-chevron" aria-hidden="true">▸</span><span class="combo-title"><b>${name}</b><small>${combo.models.length} ${combo.models.length === 1 ? "seat" : "seats"} · ${esc(combo.models.map((seat) => { const info = seatInfo(seat); return `${info.model}${seat.includes("@") ? `@${seat.split("@").at(-1)}` : ""}`; }).join(" → "))}</small></span><span class="combo-actions"><button type="button" class="combo-rename" data-combo-rename="${name}">Rename</button><button type="button" class="combo-remove" data-combo-delete="${name}">Delete</button></span></summary><div class="expand"><form method="post" action="/dashboard/combos"><input type="hidden" name="name" value="${name}">${modelOrder(db, combo.models)}</form><form method="post" action="/dashboard/combos" data-confirm="Delete combo “${name}”?" data-confirm-text="This removes the combo and its seat order. Providers and accounts are not changed." data-confirm-button="Delete combo"><input type="hidden" name="name" value="${name}"><input type="hidden" name="action" value="delete"></form></div></details>`;
+      return `<details class="combo-card" name="combo-list"${(editedCombo ? combo.name === editedCombo : index === 0) ? " open" : ""}><summary class="combo-summary"><span class="combo-chevron" aria-hidden="true">▸</span><span class="combo-title"><b>${name}</b><small>${combo.models.length} ${combo.models.length === 1 ? "seat" : "seats"} · ${esc(combo.models.map((seat) => { const info = seatInfo(seat); return `${info.model}${seat.includes("@") ? `@${seat.split("@").at(-1)}` : ""}`; }).join(" → "))}</small></span><span class="combo-actions"><button type="button" class="combo-rename" data-combo-rename="${name}">Rename</button><button type="button" class="combo-remove" data-combo-delete="${name}">Delete</button></span></summary><div class="expand"><form method="post" action="/dashboard/combos"><input type="hidden" name="name" value="${name}">${modelOrder(db, combo.models)}<div class="actions"><button type="submit" class="primary">Save seats</button></div></form><form method="post" action="/dashboard/combos" data-confirm="Delete combo “${name}”?" data-confirm-text="This removes the combo and its seat order. Providers and accounts are not changed." data-confirm-button="Delete combo"><input type="hidden" name="name" value="${name}"><input type="hidden" name="action" value="delete"></form></div></details>`;
     })
     .join("");
   const body = `${pageTop("Combo", "Each combo is an ordered list of model seats.")}

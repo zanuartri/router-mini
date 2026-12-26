@@ -1,3 +1,4 @@
+import { checkProviderToolName, invalidHistoryToolName, offeredToolNames } from "../tool-names.js";
 import {
   buildCommandCodeRequest,
   commandCodeHeaders,
@@ -140,6 +141,9 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
     return sendJson(res, 400, errorPayload(400, "Missing model"));
   }
 
+  const historyError = invalidHistoryToolName(body.messages);
+  if (historyError) return sendJson(res, 400, errorPayload(400, historyError, "invalid_request_error"));
+  const offered = offeredToolNames(body);
   const requested = String(body.model);
   const stream = body.stream === true;
   const combo = comboAttempts(db, requested);
@@ -196,7 +200,7 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
           let usage = null;
           const completion = await commandCodeOnce(result.response, parsed.model, (u) => {
             usage = u;
-          });
+          }, offered);
           logAttempt(db, { account: curAccount,
             provider: parsed.provider,
             model: parsed.model,
@@ -220,6 +224,7 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
               usage = u;
             },
             () => traceMeta(parsed, i, usage, started),
+            offered,
           );
           logAttempt(db, { account: curAccount,
             provider: parsed.provider,
@@ -252,10 +257,19 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
         try {
           payloadJson =
             result.kind === "chatgpt"
-              ? await chatCompletionFromResponses(result.response, parsed.model)
+              ? await chatCompletionFromResponses(result.response, parsed.model, offered)
               : await result.response.json();
-        } catch {
+        } catch (error) {
+          if (error instanceof UpstreamError) throw error;
           throw new UpstreamError(502, `[${parsed.provider}] upstream returned invalid data`, parsed.provider, true);
+        }
+        for (const choice of payloadJson?.choices || []) {
+          for (const call of choice.message?.tool_calls || []) {
+            checkProviderToolName(call?.function?.name, offered, parsed.provider);
+          }
+          if (choice.message?.function_call) {
+            checkProviderToolName(choice.message.function_call.name, offered, parsed.provider);
+          }
         }
         logAttempt(db, { account: curAccount,
           provider: parsed.provider,
@@ -277,8 +291,8 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
           usage = u;
         };
         const onDone = () => traceMeta(parsed, i, usage, started);
-        if (result.kind === "chatgpt") await relayChatGPTStream(result.response, res, parsed.model, onUsage, onDone);
-        else await relayOpenAIStream(result.response, res, onUsage, onDone);
+        if (result.kind === "chatgpt") await relayChatGPTStream(result.response, res, parsed.model, onUsage, onDone, offered);
+        else await relayOpenAIStream(result.response, res, onUsage, onDone, offered, parsed.provider);
         logAttempt(db, { account: curAccount,
           provider: parsed.provider,
           model: parsed.model,

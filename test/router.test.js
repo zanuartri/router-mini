@@ -1,3 +1,4 @@
+import { relayOpenAIStream } from "../src/stream.js";
 import assert from "node:assert/strict";
 import http from "node:http";
 import fs from "node:fs";
@@ -86,7 +87,13 @@ before(async () => {
 
     if (req.url === "/alpha/generate") {
       if (req.headers.authorization?.includes("limited-key")) return json(res, 429, { error: { message: "weekly limit" } });
-      return ndjson(res, commandCodeEvents);
+      if (body.params.messages.some((message) => message.content?.some((part) => part.text === "bad mock tool"))) {
+        return ndjson(res, [{ type: "tool-input-start", id: "call_bad", toolName: "x".repeat(792) }]);
+      }
+      const offersLookup = body.params.tools?.some((tool) => tool.name === "lookup");
+      return ndjson(res, offersLookup ? commandCodeEvents : commandCodeEvents
+        .filter((event) => !event.type.startsWith("tool-"))
+        .map((event) => event.type === "finish-step" ? { ...event, finishReason: "stop" } : event));
     }
     if (req.url === "/go/openai/v1/chat/completions") {
       if (body.model === "broken") return json(res, 500, { error: { message: "boom" } });
@@ -302,7 +309,7 @@ test("Command Code request translation, tools and non-stream aggregation", async
 test("Command Code streaming emits OpenAI chunks and tool calls", async () => {
   const { response, text } = await call("/v1/chat/completions", {
     method: "POST",
-    body: { model: "cmc/deepseek/deepseek-v4-flash", messages: [{ role: "user", content: "hi" }], stream: true },
+    body: { model: "cmc/deepseek/deepseek-v4-flash", messages: [{ role: "user", content: "hi" }], stream: true, tools: [{ type: "function", function: { name: "lookup" } }] },
   });
   assert.equal(response.status, 200);
   const lines = text.split("\n\n").map((line) => line.trim()).filter(Boolean);
@@ -312,6 +319,53 @@ test("Command Code streaming emits OpenAI chunks and tool calls", async () => {
   assert.ok(chunks.some((chunk) => chunk.choices[0].delta.content === "Hi "));
   assert.ok(chunks.some((chunk) => chunk.choices[0].delta.tool_calls?.[0]?.function?.name === "lookup"));
   assert.ok(chunks.some((chunk) => chunk.choices[0].finish_reason === "tool_calls"));
+});
+
+test("invalid tool names are rejected without echoing them or sending poisoned history upstream", async () => {
+  const model = "cmc/deepseek/deepseek-v4-flash";
+  const name = "x".repeat(792);
+  const count = requests.length;
+  const history = await call("/v1/chat/completions", {
+    method: "POST",
+    body: { model, messages: [{ role: "assistant", tool_calls: [{ id: "bad", function: { name, arguments: "{}" } }] }] },
+  });
+  assert.equal(history.response.status, 400);
+  assert.equal(history.json.error.type, "invalid_request_error");
+  assert.match(history.json.error.message, /messages\[0\]\.tool_calls\[0\]/);
+  assert.ok(!history.text.includes(name));
+  assert.equal(requests.length, count);
+
+  for (const stream of [false, true]) {
+    const upstream = await call("/v1/chat/completions", {
+      method: "POST",
+      body: { model, stream, messages: [{ role: "user", content: "bad mock tool" }] },
+    });
+    assert.equal(upstream.response.status, stream ? 200 : 502);
+    assert.match(upstream.text, /invalid or unoffered tool name/);
+    assert.ok(!upstream.text.includes(name));
+    assert.ok(!upstream.text.includes("call_bad"));
+    if (stream) assert.match(upstream.text, /data: \[DONE\]/);
+  }
+});
+
+test("OpenAI streaming validates assembled tool names before relaying fragments", async () => {
+  for (const name of ["lookup", "unknown"]) {
+    const frames = [name.slice(0, 3), name.slice(3)].map((part) => `data: ${JSON.stringify({
+      choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { name: part } }] } }],
+    })}\n\n`).join("");
+    const output = [];
+    const relay = relayOpenAIStream(new Response(frames), {
+      write: (frame) => output.push(frame),
+      end() {},
+    }, undefined, undefined, new Set(["lookup"]), "opencode-go");
+    if (name === "lookup") {
+      await relay;
+      assert.equal(output.join(""), frames);
+    } else {
+      await assert.rejects(relay, /invalid or unoffered tool name/);
+      assert.deepEqual(output, []);
+    }
+  }
 });
 
 test("OpenCode Go passes through streaming and sends session header", async () => {

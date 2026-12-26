@@ -44,7 +44,7 @@ function fakeIdToken(accountId, email) {
   return `${header}.${payload}.fake-signature`;
 }
 
-function responsesSse(res, id = "resp_1") {
+function responsesSse(res, id = "resp_1", tools = []) {
   res.writeHead(200, { "Content-Type": "text/event-stream" });
   const events = [
     { type: "response.created", response: { id } },
@@ -54,7 +54,7 @@ function responsesSse(res, id = "resp_1") {
     { type: "response.output_text.delta", delta: "lo" },
     { type: "response.completed", response: { id, usage: { input_tokens: 7, output_tokens: 3, total_tokens: 10 } } },
   ];
-  for (const event of events) res.write(`data: ${JSON.stringify(event)}\n\n`);
+  for (const event of events.filter((event) => tools.includes("lookup") || !["response.output_item.added", "response.function_call_arguments.delta"].includes(event.type))) res.write(`data: ${JSON.stringify(event)}\n\n`);
   res.write("data: [DONE]\n\n");
   res.end();
 }
@@ -143,7 +143,7 @@ before(async () => {
         if (mode !== "cut-early") send({ type: "response.failed", error: { message: "boom" } });
         return res.end();
       }
-      return responsesSse(res, body.model);
+      return responsesSse(res, body.model, body.tools?.map((tool) => tool.name));
     }
 
     if (req.url === "/go/openai/v1/chat/completions") return json(res, 200, completion("fallback-ok"));

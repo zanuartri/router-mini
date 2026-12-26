@@ -1,3 +1,4 @@
+import { checkProviderToolName } from "../tool-names.js";
 import crypto from "node:crypto";
 import { getSessionSecret } from "../auth.js";
 import { listProviders, setProviderActive, updateProviderData, upsertProvider } from "../db.js";
@@ -464,8 +465,8 @@ function mapUsage(usage) {
   };
 }
 
-function newState() {
-  return { id: null, content: "", tools: [], usage: null };
+function newState(offered) {
+  return { offered, id: null, content: "", tools: [], usage: null };
 }
 
 // Responses events name one function call by several ids: output_item.added carries id (fc_...) and call_id (call_...),
@@ -489,16 +490,19 @@ function findTool(state, event) {
 
 function upsertTool(state, item, outputIndex) {
   if (!item || item.type !== "function_call") return null;
+  const name = item.name ?? item.function?.name;
+  if (name != null) checkProviderToolName(name, state.offered, "chatgpt");
   const ids = toolIds(item);
   let tool = state.tools.find((entry) => ids.some((id) => entry._ids.has(id)));
   if (!tool) {
+    if (name == null) checkProviderToolName(name, state.offered, "chatgpt");
     tool = {
       _ids: new Set(ids),
       _outputIndex: Number.isInteger(outputIndex) ? outputIndex : null,
       _sent: 0,
       id: item.call_id || item.id || `call_${state.tools.length + 1}`,
       type: "function",
-      function: { name: item.name || item.function?.name || "tool", arguments: argumentText(item.arguments) },
+      function: { name, arguments: argumentText(item.arguments) },
     };
     state.tools.push(tool);
   } else {
@@ -539,8 +543,8 @@ function publicTool(tool) {
   return { id: tool.id, type: "function", function: { name: tool.function.name, arguments: tool.function.arguments } };
 }
 
-export async function chatCompletionFromResponses(response, model) {
-  const state = newState();
+export async function chatCompletionFromResponses(response, model, offered) {
+  const state = newState(offered);
   for await (const event of responsesEvents(response)) applyEvent(state, event);
   const message = { role: "assistant", content: state.content || null };
   if (state.tools.length) message.tool_calls = state.tools.map(publicTool);
@@ -566,8 +570,8 @@ const chunk = (res, delta, usage) =>
     })}\n\n`,
   );
 
-export async function relayChatGPTStream(response, res, model, onUsage, onDone) {
-  const state = newState();
+export async function relayChatGPTStream(response, res, model, onUsage, onDone, offered) {
+  const state = newState(offered);
   const writtenTools = new Set();
   chunk(res, { role: "assistant", content: "", model });
   try {

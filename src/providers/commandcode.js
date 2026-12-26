@@ -1,3 +1,4 @@
+import { checkProviderToolName } from "../tool-names.js";
 import crypto from "node:crypto";
 
 const WORKING_DIR = process.cwd();
@@ -263,7 +264,8 @@ export function openAIUsage(raw) {
 }
 
 export class CommandCodeState {
-  constructor(model) {
+  constructor(model, offered) {
+    this.offered = offered;
     this.id = `chatcmpl-${crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`;
     this.created = Math.floor(Date.now() / 1000);
     this.model = model;
@@ -295,12 +297,10 @@ export function translateCommandCodeEvent(event, state) {
     }
     case "tool-input-start": {
       const id = event.id || event.toolCallId;
-      if (!id) break;
-      let idx = state.toolIndexById.get(id);
-      if (idx == null) {
-        idx = state.toolIndex++;
-        state.toolIndexById.set(id, idx);
-      }
+      if (!id || state.toolIndexById.has(id)) break;
+      checkProviderToolName(event.toolName, state.offered, "commandcode");
+      const idx = state.toolIndex++;
+      state.toolIndexById.set(id, idx);
       out.push(
         chunk(state, {
           ...(state.chunkIndex === 0 ? { role: "assistant" } : {}),
@@ -320,6 +320,7 @@ export function translateCommandCodeEvent(event, state) {
     case "tool-call": {
       const id = event.toolCallId;
       if (!id || state.toolIndexById.has(id)) break;
+      checkProviderToolName(event.toolName, state.offered, "commandcode");
       const idx = state.toolIndex++;
       state.toolIndexById.set(id, idx);
       const args = typeof event.input === "string" ? event.input : JSON.stringify(event.input ?? {});
@@ -385,8 +386,8 @@ async function* lines(response) {
   if (buffer.trim()) yield buffer;
 }
 
-export async function streamCommandCode(response, res, model, onUsage, onDone) {
-  const state = new CommandCodeState(model);
+export async function streamCommandCode(response, res, model, onUsage, onDone, offered) {
+  const state = new CommandCodeState(model, offered);
   for await (const line of lines(response)) {
     const event = parseEventLine(line);
     if (!event) continue;
@@ -401,8 +402,8 @@ export async function streamCommandCode(response, res, model, onUsage, onDone) {
   res.end();
 }
 
-export async function commandCodeOnce(response, model, onUsage) {
-  const state = new CommandCodeState(model);
+export async function commandCodeOnce(response, model, onUsage, offered) {
+  const state = new CommandCodeState(model, offered);
   let content = "";
   let reasoning = "";
   const toolCalls = new Map();

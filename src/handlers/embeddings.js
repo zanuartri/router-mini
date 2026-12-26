@@ -55,6 +55,7 @@ export async function handleEmbeddings({ db, config, events }, req, res, rawBody
       status: "ok",
       httpStatus: 200,
       promptTokens: json?.usage?.prompt_tokens,
+      cachedTokens: json?.usage?.prompt_tokens_details?.cached_tokens,
       ms: Date.now() - started,
     });
     track("success", "openrouter", 200, parsed.model);

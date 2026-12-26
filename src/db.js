@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS usage_log (
   http_status INTEGER,
   prompt_tokens INTEGER DEFAULT 0,
   completion_tokens INTEGER DEFAULT 0,
+  cached_tokens INTEGER DEFAULT 0,
   ms INTEGER DEFAULT 0,
   error TEXT
 );
@@ -91,10 +92,12 @@ export function openDb(dbPath) {
   db.exec("PRAGMA journal_mode=WAL;");
   db.exec(SCHEMA);
   for (const file of [dbPath, `${dbPath}-wal`, `${dbPath}-shm`]) restrictFileAccess(file);
-  try {
-    db.exec("ALTER TABLE usage_log ADD COLUMN account TEXT");
-  } catch {
-    /* column already there */
+  for (const column of ["account TEXT", "cached_tokens INTEGER DEFAULT 0"]) {
+    try {
+      db.exec(`ALTER TABLE usage_log ADD COLUMN ${column}`);
+    } catch {
+      /* column already there */
+    }
   }
   pruneRemovedProviders(db);
   return db;
@@ -220,8 +223,8 @@ function parseModels(value) {
 
 export function recordUsage(db, row) {
   db.prepare(
-    `INSERT INTO usage_log(ts, provider, model, endpoint, status, http_status, prompt_tokens, completion_tokens, ms, error, account)
-     VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO usage_log(ts, provider, model, endpoint, status, http_status, prompt_tokens, completion_tokens, cached_tokens, ms, error, account)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
   ).run(
     new Date().toISOString(),
     row.provider || null,
@@ -231,6 +234,7 @@ export function recordUsage(db, row) {
     row.httpStatus ?? null,
     row.promptTokens ?? 0,
     row.completionTokens ?? 0,
+    row.cachedTokens ?? 0,
     row.ms ?? 0,
     row.error ? String(row.error).slice(0, 500) : null,
     row.account || null,

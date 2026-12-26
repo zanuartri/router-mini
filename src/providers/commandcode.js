@@ -1,4 +1,5 @@
 import { checkProviderToolName } from "../tool-names.js";
+import { withCachedTokens } from "./usage.js";
 import crypto from "node:crypto";
 
 const WORKING_DIR = process.cwd();
@@ -260,7 +261,7 @@ export function openAIUsage(raw) {
   const input = Number(raw.inputTokens ?? raw.input_tokens ?? raw.prompt_tokens ?? 0);
   const output = Number(raw.outputTokens ?? raw.output_tokens ?? raw.completion_tokens ?? 0);
   const total = Number(raw.totalTokens ?? raw.total_tokens ?? input + output);
-  return { prompt_tokens: input, completion_tokens: output, total_tokens: total };
+  return withCachedTokens({ prompt_tokens: input, completion_tokens: output, total_tokens: total }, raw);
 }
 
 export class CommandCodeState {

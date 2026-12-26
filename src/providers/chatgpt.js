@@ -1,4 +1,5 @@
 import { checkProviderToolName } from "../tool-names.js";
+import { withCachedTokens } from "./usage.js";
 import crypto from "node:crypto";
 import { getSessionSecret } from "../auth.js";
 import { listProviders, setProviderActive, updateProviderData, upsertProvider } from "../db.js";
@@ -458,11 +459,11 @@ function mapUsage(usage) {
   if (!usage) return null;
   const prompt = usage.input_tokens ?? usage.prompt_tokens ?? 0;
   const completion = usage.output_tokens ?? usage.completion_tokens ?? 0;
-  return {
+  return withCachedTokens({
     prompt_tokens: prompt,
     completion_tokens: completion,
     total_tokens: usage.total_tokens ?? prompt + completion,
-  };
+  }, usage);
 }
 
 function newState(offered) {
@@ -608,7 +609,7 @@ export async function relayChatGPTStream(response, res, model, onUsage, onDone, 
   chunk(
     res,
     { finish_reason: state.tools.length ? "tool_calls" : "stop", model },
-    state.usage ? { prompt_tokens: state.usage.prompt_tokens, completion_tokens: state.usage.completion_tokens, total_tokens: state.usage.total_tokens } : undefined,
+    state.usage || undefined,
   );
   onDone?.();
   res.write("data: [DONE]\n\n");

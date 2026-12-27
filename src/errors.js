@@ -109,7 +109,11 @@ export async function readUpstreamError(response, provider) {
       message = text;
     }
   }
-  const error = new UpstreamError(response.status, `[${provider}] ${String(message).slice(0, 500)}`, provider, shouldFallback(response.status));
+  const insufficientCredits = provider === "commandcode" && response.status === 400 &&
+    /^You have insufficient credits to make this request\./i.test(message.trim());
+  const status = insufficientCredits ? 402 : response.status;
+  const error = new UpstreamError(status, `[${provider}] ${String(message).slice(0, 500)}`, provider, shouldFallback(status));
+  if (insufficientCredits) error.insufficientCredits = true;
   const resetsAtMs = parseResetMs(parsed, response.headers, message);
   if (resetsAtMs) error.resetsAtMs = resetsAtMs;
   return error;

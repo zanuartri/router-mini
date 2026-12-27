@@ -465,7 +465,7 @@ function renderProviderDetails(id, rows, quotaOn, db) {
     const limitLeft = (row) => Math.max(cooldownLeft(row), ...Object.values(row.data?.modelCooldowns || {}).map(untilLeft));
     const cooldownText = (ms) => {
       const min = Math.ceil(ms / 60000);
-      return min > 0 && min <= 1440 ? `Cooldown ${min}m` : "Active";
+      return min > 0 ? `Cooldown ${min}m` : "Active";
     };
     const modelCool = (model) => {
       const ms = Math.max(

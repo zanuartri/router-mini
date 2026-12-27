@@ -101,10 +101,10 @@ export async function withAccounts(db, provider, fn, account = null, model = nul
       if (error && typeof error === "object") error.account = row.name;
       let resetsAtMs = error?.resetsAtMs;
       if (!resetsAtMs && resolveUsageReset && (error?.status === 429 || error?.status === 402)) {
-        resetsAtMs = await resolveUsageReset(provider, row);
+        resetsAtMs = await resolveUsageReset(provider, row, error.insufficientCredits);
       }
       // A lone API-key account keeps the old behaviour; a reset-bearing ChatGPT 429 still parks the seat for the UI.
-      const keepParked = all.length < 2 && !(row.provider === "chatgpt" && error.status === 429);
+      const keepParked = all.length < 2 && !error.insufficientCredits && !(row.provider === "chatgpt" && error.status === 429);
       if (keepParked || !markCooldown(row, error.status, model, resetsAtMs, db)) throw error;
       last = error;
     }

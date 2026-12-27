@@ -58,7 +58,7 @@ export async function quotaForAccount(config, provider, row, db, timeoutMs = 200
 }
 
 // ponytail: one short quota snapshot per failed request; a cached/stale Usage response can overestimate a cooldown.
-export async function usageResetMs(config, provider, row, timeoutMs = 2500) {
+export async function usageResetMs(config, provider, row, timeoutMs = 2500, includeBalanceReset = false) {
   if (!config || !row) return null;
   let timer;
   try {
@@ -69,8 +69,9 @@ export async function usageResetMs(config, provider, row, timeoutMs = 2500) {
       }),
     ]);
     const now = Date.now();
+    // A credit rejection means the balance could not cover this request, even if it is positive.
     const resets = (result.quotas || [])
-      .filter((q) => !q.isBalance && Number(q.total) > 0 && Number(q.used) >= Number(q.total) && q.resetAt)
+      .filter((q) => q.resetAt && (q.isBalance ? includeBalanceReset : Number(q.total) > 0 && Number(q.used) >= Number(q.total)))
       .map((q) => Date.parse(q.resetAt))
       .filter((ms) => Number.isFinite(ms) && ms > now && ms <= now + MAX_RESET_MS);
     return resets.length ? Math.max(...resets) : null;

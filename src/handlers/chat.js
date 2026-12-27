@@ -190,10 +190,10 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
   const label = (_provider, name) => name || null;
   // One short usage lookup per provider+account for this request, so failover never waits on repeated API calls.
   const resetLookups = new Map();
-  const resolveUsageReset = (provider, row) => {
+  const resolveUsageReset = (provider, row, includeBalanceReset = false) => {
     if (!row) return Promise.resolve(null);
-    const key = provider + "|" + row.id;
-    if (!resetLookups.has(key)) resetLookups.set(key, usageResetMs(config, provider, row));
+    const key = provider + "|" + row.id + "|" + includeBalanceReset;
+    if (!resetLookups.has(key)) resetLookups.set(key, usageResetMs(config, provider, row, undefined, includeBalanceReset));
     return resetLookups.get(key);
   };
   for (let i = 0; i < attempts.length; i++) {
@@ -350,7 +350,7 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
         const rows = getProvider(db, parsed.provider);
         const row = rows.find((item) => item.name === (error.account || parsed.account)) || rows[0] || null;
         if (!resetsAtMs && row && (error.status === 429 || error.status === 402)) {
-          resetsAtMs = await resolveUsageReset(parsed.provider, row);
+          resetsAtMs = await resolveUsageReset(parsed.provider, row, error.insufficientCredits);
         }
         markModelCooldown(parsed.provider, parsed.model, error.status || 502, parsed.account, resetsAtMs, db, row);
       }

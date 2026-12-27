@@ -24,6 +24,8 @@ let router;
 let tempDir;
 let apiKey;
 let fake;
+const creditError = "You have insufficient credits to make this request. Please purchase more credits to continue using the service.";
+const commandCodeAttempts = [];
 
 function json(res, status, payload, headers = {}) {
   const body = JSON.stringify(payload);
@@ -38,6 +40,14 @@ before(async () => {
     const key = req.headers.authorization || "";
 
     if (req.url === "/alpha/generate") {
+      commandCodeAttempts.push(key);
+      if (key.includes("cc-credit")) return json(res, 400, { error: { message: creditError } });
+      if (key.includes("cc-invalid")) return json(res, 400, { error: { message: "Invalid request payload" } });
+      if (key.includes("cc-healthy")) {
+        res.writeHead(200, { "Content-Type": "text/event-stream" });
+        res.end('data: {"type":"text-delta","text":"ok"}\n\n');
+        return;
+      }
       if (key.includes("cc-stream-429")) {
         res.writeHead(200, { "Content-Type": "text/event-stream" });
         res.end(`data: ${JSON.stringify({ type: "error", statusCode: 429, error: { message: "limit", resets_at: sec(20) } })}\n\n`);
@@ -53,7 +63,9 @@ before(async () => {
       return json(res, 500, { error: { message: "unexpected" } });
     }
     if (req.url.startsWith("/alpha/whoami")) return json(res, 200, { data: {} });
-    if (req.url === "/alpha/billing/subscriptions") return json(res, 200, { data: { currentPeriodEnd: iso(720) } });
+    if (req.url === "/alpha/billing/subscriptions") {
+      return json(res, 200, { data: key.includes("cc-credit-no-reset") ? {} : { currentPeriodEnd: iso(720) } });
+    }
     if (req.url === "/alpha/billing/credits") {
       if (key.includes("cc-full")) {
         return json(res, 200, {
@@ -266,5 +278,46 @@ test("combo per-model cooldown uses the usage reset", async () => {
   } finally {
     router.db.prepare("DELETE FROM combos WHERE name = 'smart-cooldown-combo'").run();
     cleanup([["opencode-go", "go-combo-limited"], ["opencode-go", "go-combo-healthy"]]);
+  }
+});
+
+test("Command Code credit 400 parks the pinned seat until billing reset; ordinary 400 stays eligible", async () => {
+  const model = "tencent/hy4-flash";
+  addProvider("commandcode", "credit", "cc-credit");
+  addProvider("commandcode", "invalid", "cc-invalid");
+  addProvider("commandcode", "healthy", "cc-healthy");
+  setCombo(router.db, "credit-combo", [`cmc/${model}@credit`, `cmc/${model}@invalid`, `cmc/${model}@healthy`]);
+  try {
+    const start = commandCodeAttempts.length;
+    const first = await call({ model: "credit-combo" });
+    assert.equal(first.response.status, 200, first.text);
+    assert.deepEqual(commandCodeAttempts.slice(start), ["Bearer cc-credit", "Bearer cc-invalid", "Bearer cc-healthy"]);
+    const left = modelCooldownLeft("commandcode", model, "credit");
+    assert.ok(Math.abs(left - 720 * hour) < 2000, `credit cooldown was ${left}`);
+    assert.equal(modelCooldownLeft("commandcode", model, "invalid"), 0);
+    const invalid = await call({ model: `cmc/${model}@invalid` });
+    assert.equal(invalid.response.status, 400);
+    resetCooldowns();
+    const next = await call({ model: "credit-combo" });
+    assert.equal(next.response.status, 200, next.text);
+    assert.deepEqual(commandCodeAttempts.slice(start + 4), ["Bearer cc-invalid", "Bearer cc-healthy"]);
+  } finally {
+    router.db.prepare("DELETE FROM combos WHERE name = 'credit-combo'").run();
+    cleanup([["commandcode", "credit"], ["commandcode", "invalid"], ["commandcode", "healthy"]]);
+  }
+});
+
+test("Command Code credit 400 without a billing reset uses the existing ten-minute fallback", async () => {
+  addProvider("commandcode", "credit", "cc-credit-no-reset");
+  try {
+    const failure = await call({ model: "cmc/tencent/hy4-flash@credit" });
+    assert.equal(failure.response.status, 402);
+    assert.match(failure.data.error.message, /insufficient credits/);
+    const start = commandCodeAttempts.length;
+    const cooling = await call({ model: "cmc/tencent/hy4-flash@credit" });
+    assert.equal(cooling.response.status, 429);
+    assert.equal(commandCodeAttempts.length, start);
+  } finally {
+    cleanup([["commandcode", "credit"]]);
   }
 });

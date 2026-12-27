@@ -44,10 +44,9 @@ export function createApiKey(db, name = "key") {
   return key;
 }
 
-export function isValidApiKey(db, key) {
-  if (!key || typeof key !== "string") return false;
-  const row = db.prepare("SELECT id FROM api_keys WHERE key_hash = ? AND active = 1").get(hashKey(key));
-  return Boolean(row);
+export function findApiKey(db, key) {
+  if (!key || typeof key !== "string") return null;
+  return db.prepare("SELECT id, name FROM api_keys WHERE key_hash = ? AND active = 1").get(hashKey(key)) ?? null;
 }
 
 export function listApiKeys(db) {

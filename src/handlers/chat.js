@@ -172,7 +172,7 @@ export async function handleChat({ db, config, events }, req, res, rawBody, opti
     attempts = [requested];
   }
 
-  const track = trackRequest(events, req);
+  const track = trackRequest(events, req, options.apiKey);
   const onMeta = options.onMeta;
   const traceMeta = (parsed, index, usage, started) =>
     onMeta?.({

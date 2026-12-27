@@ -2,7 +2,7 @@ import http from "node:http";
 import { openDb } from "./db.js";
 import { loadCustomModels } from "./providerAdmin.js";
 import { createConfig, HOST } from "./config.js";
-import { extractApiKey, isValidApiKey } from "./auth.js";
+import { extractApiKey, findApiKey } from "./auth.js";
 import { isLoopbackHost, securityHeaders, sameOrigin } from "./net.js";
 import { handleChat, sendJson } from "./handlers/chat.js";
 import { handleModels } from "./handlers/models.js";
@@ -59,16 +59,19 @@ export function createRouter(ctx) {
 
     try {
       if (pathname === "/v1/models" && method === "GET") {
-        if (!isValidApiKey(ctx.db, extractApiKey(req))) return unauthorized(res);
+        const apiKey = findApiKey(ctx.db, extractApiKey(req));
+        if (!apiKey) return unauthorized(res);
         return handleModels(ctx, req, res);
       }
       if (pathname === "/v1/chat/completions" && method === "POST") {
-        if (!isValidApiKey(ctx.db, extractApiKey(req))) return unauthorized(res);
-        return await handleChat(ctx, req, res, rawBody);
+        const apiKey = findApiKey(ctx.db, extractApiKey(req));
+        if (!apiKey) return unauthorized(res);
+        return await handleChat(ctx, req, res, rawBody, { apiKey });
       }
       if (pathname === "/v1/embeddings" && method === "POST") {
-        if (!isValidApiKey(ctx.db, extractApiKey(req))) return unauthorized(res);
-        return await handleEmbeddings(ctx, req, res, rawBody);
+        const apiKey = findApiKey(ctx.db, extractApiKey(req));
+        if (!apiKey) return unauthorized(res);
+        return await handleEmbeddings(ctx, req, res, rawBody, apiKey);
       }
       if ((pathname === "/favicon.svg" || pathname === "/favicon.ico") && method === "GET") {
         return handleFavicon(res, pathname);

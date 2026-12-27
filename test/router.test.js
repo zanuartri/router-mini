@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { after, before, test } from "node:test";
 import { createConfig } from "../src/config.js";
 import { startRouter } from "../src/app.js";
-import { createApiKey, hashKey } from "../src/auth.js";
+import { createApiKey, hashKey, revokeApiKey, listApiKeys } from "../src/auth.js";
 import { openDb, setCombo, upsertProvider } from "../src/db.js";
 import { cooldownLeft, markCooldown, markModelCooldown, modelCooldownLeft, resetCooldowns, withAccounts } from "../src/credentials.js";
 import { UpstreamError } from "../src/errors.js";
@@ -621,7 +621,9 @@ test("event stream needs a session and reports fallback without any content", as
       ["error", "opencode-go", 500, "broken"],
     ],
   );
-  assert.ok(events.every((e) => e.client === "opencode"));
+  assert.ok(events.every((e) => e.client === "opencode" && e.key.name === "test"));
+  assert.equal(new Set(events.map((e) => e.key.id)).size, 1);
+  assert.ok(!text.includes(apiKey));
   assert.doesNotMatch(text, /secret-prompt|go-key|Hi there|boom/);
   assert.equal(clientLabel("OpenAI/JS 4.0"), "client");
   assert.equal(clientLabel("pi/0.70 (win32)"), "pi");
@@ -685,35 +687,43 @@ test("favicon loads without a session for signed-out pages", async () => {
   assert.match(login.text, /<link rel="icon" type="image\/svg\+xml" href="\/favicon\.svg">/);
 });
 
-test("client lane hides the unknown-client node until an unknown client sends traffic", async () => {
+test("client lane has one node per active API key, independent of the harness", async () => {
   const cookie = await dashboardCookie();
   const laneOf = async () =>
-    (await call("/dashboard", { key: null, headers: { Cookie: cookie } })).text.match(/<div class="lane client-lane">(.*?)<\/div><\/div>/s)[1];
+    (await call("/dashboard", { key: null, headers: { Cookie: cookie } })).text.split('<div class="lane client-lane"><div>')[1].split('<div class="lane router-lane">')[0];
 
-  router.ctx.events.clients.clear(); // no client has sent anything yet
-  const idle = await laneOf();
-  assert.deepEqual([...idle.matchAll(/data-node="([^"]+)"/g)].map((match) => match[1]), ["pi", "omp", "opencode"]);
-  assert.doesNotMatch(idle, /data-node="other"/);
-
-  await call("/v1/chat/completions", {
-    method: "POST",
-    headers: { "User-Agent": "curl/8.5.0" },
-    body: { model: "quota-test", messages: [{ role: "user", content: "hi" }] },
-  });
-  const busy = await laneOf();
-  assert.deepEqual([...busy.matchAll(/data-node="([^"]+)"/g)].map((match) => match[1]), ["pi", "omp", "opencode", "other"]);
-  assert.match(busy, /data-node="other"><b>client<\/b>/);
+  const desktopKey = createApiKey(router.db, "DESKTOP-I84LUQN");
+  const desktopId = listApiKeys(router.db).find((key) => key.name === "DESKTOP-I84LUQN").id;
+  try {
+    assert.match(await laneOf(), /<b>DESKTOP-I84LUQN<[/]b>/);
+    for (const agent of ["pi/0.70", "omp/1.2", "opencode/2.2", "curl/8.5"]) {
+      await call("/v1/chat/completions", {
+        key: desktopKey,
+        method: "POST",
+        headers: { "User-Agent": agent },
+        body: { model: "quota-test", messages: [{ role: "user", content: "hi" }] },
+      });
+    }
+    const lane = await laneOf();
+    assert.equal(lane.split("key-" + desktopId).length, 2);
+    assert.doesNotMatch(lane, /<b>(pi|omp|opencode|client)<[/]b>/);
+    assert.ok(!lane.includes(desktopKey));
+  } finally {
+    revokeApiKey(router.db, desktopId);
+  }
+  assert.doesNotMatch(await laneOf(), /DESKTOP-I84LUQN/);
 
   const sandbox = {
     document: { documentElement: { dataset: {} }, querySelectorAll: () => [], addEventListener() {} },
   };
   vm.runInNewContext(fs.readFileSync(new URL("../src/ui/app.js", import.meta.url), "utf8"), sandbox);
-  const request = (client, extra) => ({ client: sandbox.clientKey(client), providers: new Map(), done: false, ...extra });
-  const state = sandbox.routeState([request("pi"), request("omp", { done: true, failed: true }), request("client")]);
-  assert.deepEqual([state.pi.status, state.pi.moving], ["active", true]);
-  assert.deepEqual([state.omp.status, state.omp.moving], ["failed", false]);
-  assert.equal(state.opencode, undefined);
-  assert.deepEqual([state.other.status, state.other.moving], ["active", true]);
+  const state = sandbox.routeState([
+    { client: "key-1", providers: new Map(), done: false },
+    { client: "key-1", providers: new Map(), done: true, failed: true },
+    { client: "key-2", providers: new Map(), done: false },
+  ]);
+  assert.deepEqual([state["key-1"].status, state["key-1"].moving], ["failed", true]);
+  assert.equal(state["key-2"].status, "active");
 });
 
 test("playground streams through the dashboard session and reports routing details", async () => {

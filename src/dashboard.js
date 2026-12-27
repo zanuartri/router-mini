@@ -10,7 +10,6 @@ import { cooldownLeft, modelCooldownLeft } from "./credentials.js";
 import { sameOrigin } from "./net.js";
 import { closeChatgptLogins, dashboardReturnOrigin, startChatgptLogin } from "./oauth/chatgpt.js";
 import { handleChat, testModel } from "./handlers/chat.js";
-import { clientSeenRecently } from "./events.js";
 
 const esc = (value) =>
   String(value ?? "")
@@ -293,7 +292,7 @@ export async function handleDashboard({ db, config, events }, req, res, url, met
     return redirect(res, "/dashboard/login");
   }
 
-  if (pathname === "/dashboard") return dashboardPage(db, events, res, host);
+  if (pathname === "/dashboard") return dashboardPage(db, res, host);
   if (pathname === "/dashboard/playground" && method === "GET") return playgroundPage(db, res, host);
   if (pathname === "/dashboard/playground/chat" && method === "POST") return playgroundChat({ db, config, events }, req, res, rawBody);
   if (pathname === "/dashboard/providers") return providersPage(db, config, res, url, host);
@@ -406,7 +405,6 @@ function providerState(rows, id) {
   return matching.some((row) => row.active) ? "Connected" : "Disabled";
 }
 
-const CLIENT_NODES = ["pi", "omp", "opencode", "other"];
 const GRAPH_HOURS = 24;
 
 const journeyNode = (id, name, sub, extra = "") =>
@@ -427,12 +425,10 @@ function hourlyAttempts(db) {
   return buckets;
 }
 
-function dashboardPage(db, events, res, host) {
+function dashboardPage(db, res, host) {
   const rows = listProviders(db);
-  // The fallback node is only drawn once an unknown client has actually sent traffic.
-  const unknownClient = clientSeenRecently(events, "client");
-  const clients = CLIENT_NODES.filter((id) => id !== "other" || unknownClient)
-    .map((id) => journeyNode(id, id === "other" ? "client" : id, "Idle", " client-node"))
+  const clients = listApiKeys(db).filter((key) => key.active)
+    .map((key) => journeyNode("key-" + esc(key.id), esc(key.name || "API key"), "Idle", " client-node"))
     .join("");
   const providers = Object.keys(PROVIDERS)
     .map((id) => journeyNode(id, esc(providerName(id)), providerState(rows, id), providerState(rows, id) === "Connected" ? " conn" : ""))
@@ -446,7 +442,7 @@ function dashboardPage(db, events, res, host) {
   const buckets = esc(JSON.stringify(hourlyAttempts(db)));
   const body = `<div class="dashboard-grid">
   <section class="mapbox" aria-labelledby="route-title"><div class="map-head"><h2 id="route-title">Route map</h2><small>API key → Router → Provider</small></div>
-  <div class="graph" id="graph" role="group" aria-label="Live routes from clients through router-mini to providers">
+  <div class="graph" id="graph" role="group" aria-label="Live routes from API keys through router-mini to providers">
   <div class="lane client-lane"><div>${clients}</div></div>
   <div class="lane router-lane">${journeyNode("router", "router-mini", "", " hub")}</div>
   <div class="lane provider-lane"><div>${providers}</div></div>

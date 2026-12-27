@@ -665,9 +665,6 @@ function playground() {
   stop.addEventListener("click", () => controller?.abort());
 }
 
-const CLIENTS = ["pi", "omp", "opencode", "other"];
-function clientKey(label) { return CLIENTS.includes(label) ? label : "other"; }
-
 // Activity rows mirror the server-rendered ones: provider · status, then model · account · outcome.
 function attemptText(event) {
   const model = event.model ? `${event.model}${event.account ? ` · @${event.account}` : ""} · ` : "";
@@ -684,7 +681,7 @@ function routeState(requests) {
     if (moving) Object.assign(edge, { moving, reverse });
   };
   for (const request of requests) {
-    paint(request.client, request.failed ? "failed" : request.done ? "ok" : "active", !request.failed, request.done);
+    if (request.client) paint(request.client, request.failed ? "failed" : request.done ? "ok" : "active", !request.failed, request.done);
     for (const [provider, info] of request.providers) paint(provider, info.status, info.moving, info.reverse);
   }
   return state;
@@ -695,7 +692,8 @@ function routeMap() {
   const nodes = Object.fromEntries([...graph.querySelectorAll("[data-node]")].map((node) => [node.dataset.node, node]));
   const names = Object.fromEntries(Object.entries(nodes).map(([id, node]) => [id, node.querySelector("b").textContent]));
   const idle = Object.fromEntries(Object.entries(nodes).map(([id, node]) => [id, node.querySelector("small").textContent]));
-  const providerIds = Object.keys(nodes).filter((id) => id !== "router" && !CLIENTS.includes(id));
+  const clientIds = new Set(Object.keys(nodes).filter((id) => id.startsWith("key-")));
+  const providerIds = Object.keys(nodes).filter((id) => id !== "router" && !clientIds.has(id));
   const ns = "http://www.w3.org/2000/svg";
   const canvas = document.createElementNS(ns, "svg");
   canvas.classList.add("route-edges");
@@ -711,7 +709,7 @@ function routeMap() {
     canvas.append(base, flow);
     edges.set(name, { base, flow });
   };
-  for (const name of [...CLIENTS.filter((id) => nodes[id]), ...providerIds]) addEdge(name);
+  for (const name of [...clientIds, ...providerIds]) addEdge(name);
   // Clients leave from their right edge into the router's left edge; the router leaves from its right edge to each provider's left edge.
   function draw() {
     const box = graph.getBoundingClientRect();
@@ -720,7 +718,7 @@ function routeMap() {
       return [rect[side] - box.left, rect.top + rect.height / 2 - box.top];
     };
     for (const [name, { base, flow }] of edges) {
-      const inbound = CLIENTS.includes(name);
+      const inbound = clientIds.has(name);
       const [x, y] = point(inbound ? nodes[name] : nodes.router, "right");
       const [ex, ey] = point(inbound ? nodes.router : nodes[name], "left");
       const middle = (x + ex) / 2;
@@ -734,32 +732,20 @@ function routeMap() {
   for (const node of Object.values(nodes)) resizer.observe(node);
   window.addEventListener("resize", draw, { passive: true });
 
-  // Unknown clients get their fallback node only while they send traffic.
-  const addFallback = () => {
-    if (nodes.other) return;
-    const node = el("div", { className: "journey-node" }, el("b", { textContent: "client" }), el("small", { textContent: "Idle" }));
-    node.dataset.node = "other";
+  function addClient({ id, name }) {
+    if (clientIds.has(id)) return;
+    const node = el("div", { className: "journey-node client-node" },
+      el("b", { textContent: name }), el("small", { textContent: "Idle" }));
+    node.dataset.node = id;
     lane.append(node);
-    nodes.other = node;
-    names.other = "client";
-    idle.other = "Idle";
-    addEdge("other");
-    resizer.observe(nodes.other);
+    nodes[id] = node;
+    names[id] = name;
+    idle[id] = "Idle";
+    clientIds.add(id);
+    addEdge(id);
+    resizer.observe(node);
     draw();
-  };
-  const dropFallback = () => {
-    if (!nodes.other || [...live.values()].some((request) => request.client === "other")) return;
-    const edge = edges.get("other");
-    edge.base.remove();
-    edge.flow.remove();
-    edges.delete("other");
-    resizer.unobserve(nodes.other);
-    nodes.other.remove();
-    delete nodes.other;
-    delete names.other;
-    delete idle.other;
-    draw();
-  };
+  }
 
   // One entry per request.
   const live = new Map();
@@ -804,15 +790,15 @@ function routeMap() {
   }
 
   function handle(event) {
+    if (event.key) addClient(event.key);
     let request = live.get(event.id);
-    if (!request) live.set(event.id, (request = { client: clientKey(event.client), providers: new Map(), path: [], done: false }));
+    if (!request) live.set(event.id, (request = { client: event.key?.id, providers: new Map(), path: [], done: false }));
     clearTimeout(request.timer);
     const name = names[event.provider] || "router-mini";
-    const from = names[request.client];
+    const from = names[request.client] || "Playground";
     document.getElementById("route-id").textContent = "#" + String(event.id).padStart(3, "0");
     if (event.type === "start") {
-      if (request.client === "other") addFallback();
-      label(nodes[request.client], "Sending");
+      if (request.client) label(nodes[request.client], event.client === "client" ? "Sending" : `Sending (${event.client})`);
       say("Request received", `${from} → router-mini`);
     } else if (event.type === "provider") {
       request.providers.set(event.provider, { status: "active", moving: true });
@@ -842,7 +828,7 @@ function routeMap() {
         for (const id of providerIds) {
           if (![...live.values()].some((other) => other.providers.has(id))) label(nodes[id], idle[id]);
         }
-        for (const id of CLIENTS) {
+        for (const id of clientIds) {
           if (![...live.values()].some((other) => other.client === id)) label(nodes[id], idle[id]);
         }
         dropFallback();
@@ -865,7 +851,7 @@ function routeMap() {
     say("Reconnecting", "Stream disconnected — retrying", "warning");
     for (const request of live.values()) clearTimeout(request.timer);
     live.clear();
-    for (const id of [...CLIENTS, ...providerIds].filter((id) => nodes[id])) label(nodes[id], idle[id]);
+    for (const id of [...clientIds, ...providerIds].filter((id) => nodes[id])) label(nodes[id], idle[id]);
     document.getElementById("route-id").textContent = "";
     render();
   };

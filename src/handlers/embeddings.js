@@ -6,7 +6,7 @@ import { errorPayload, readUpstreamError } from "../errors.js";
 import { sendJson } from "./chat.js";
 import { trackRequest } from "../events.js";
 
-export async function handleEmbeddings({ db, config, events }, req, res, rawBody) {
+export async function handleEmbeddings({ db, config, events }, req, res, rawBody, apiKey) {
   let body;
   try {
     body = JSON.parse(rawBody || "{}");
@@ -21,7 +21,7 @@ export async function handleEmbeddings({ db, config, events }, req, res, rawBody
   }
 
   const started = Date.now();
-  const track = trackRequest(events, req);
+  const track = trackRequest(events, req, apiKey);
   track("start");
   track("provider", "openrouter", null, parsed.model);
   try {

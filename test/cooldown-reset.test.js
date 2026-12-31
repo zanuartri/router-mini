@@ -8,9 +8,9 @@ import { createConfig } from "../src/config.js";
 import { startRouter } from "../src/app.js";
 import { createApiKey } from "../src/auth.js";
 import { getProvider, setCombo, upsertProvider } from "../src/db.js";
-import { cooldownLeft, modelCooldownLeft, resetCooldowns } from "../src/credentials.js";
+import { availableAccounts, cooldownLeft, modelCooldownLeft, resetCooldowns } from "../src/credentials.js";
+import { getQuota, usageResetMs } from "../src/usage.js";
 import { MAX_RESET_MS, parseResetMs, readUpstreamError } from "../src/errors.js";
-import { usageResetMs } from "../src/usage.js";
 import { streamCommandCode } from "../src/providers/commandcode.js";
 import { chatCompletionFromResponses } from "../src/providers/chatgpt.js";
 
@@ -27,6 +27,8 @@ let fake;
 const creditError = "You have insufficient credits to make this request. Please purchase more credits to continue using the service.";
 const commandCodeAttempts = [];
 
+let creditsRefilled = false;
+
 function json(res, status, payload, headers = {}) {
   const body = JSON.stringify(payload);
   res.writeHead(status, { "Content-Type": "application/json", ...headers });
@@ -41,7 +43,14 @@ before(async () => {
 
     if (req.url === "/alpha/generate") {
       commandCodeAttempts.push(key);
-      if (key.includes("cc-credit")) return json(res, 400, { error: { message: creditError } });
+      if (key.includes("cc-credit")) {
+        if (creditsRefilled) {
+          res.writeHead(200, { "Content-Type": "text/event-stream" });
+          res.end('data: {"type":"text-delta","text":"ok"}\n\n');
+          return;
+        }
+        return json(res, 400, { error: { message: creditError } });
+      }
       if (key.includes("cc-invalid")) return json(res, 400, { error: { message: "Invalid request payload" } });
       if (key.includes("cc-healthy")) {
         res.writeHead(200, { "Content-Type": "text/event-stream" });
@@ -67,6 +76,9 @@ before(async () => {
       return json(res, 200, { data: key.includes("cc-credit-no-reset") ? {} : { currentPeriodEnd: iso(720) } });
     }
     if (req.url === "/alpha/billing/credits") {
+      if (key.includes("cc-credit") && creditsRefilled) {
+        return json(res, 200, { credits: { monthlyCredits: 10, purchasedCredits: 0, freeCredits: 0 }, windowLimits: {} });
+      }
       if (key.includes("cc-full")) {
         return json(res, 200, {
           credits: { monthlyCredits: 0, purchasedCredits: 0, freeCredits: 0 },
@@ -319,5 +331,39 @@ test("Command Code credit 400 without a billing reset uses the existing ten-minu
     assert.equal(commandCodeAttempts.length, start);
   } finally {
     cleanup([["commandcode", "credit"]]);
+  }
+});
+
+test("a fresh quota fetch with credits left clears a stuck billing-period cooldown", async () => {
+  const model = "tencent/hy4-flash";
+  addProvider("commandcode", "credit-reset", "cc-credit");
+  const config = createConfig({
+    ROUTER_MINI_DATA_DIR: tempDir,
+    ROUTER_MINI_COMMANDCODE_BASE_URL: fake,
+  });
+  creditsRefilled = false;
+  try {
+    const failure = await call({ model: `cmc/${model}@credit-reset` });
+    assert.equal(failure.response.status, 402);
+    const row = () => getProvider(router.db, "commandcode").find((item) => item.name === "credit-reset");
+    const until = row().data.modelCooldowns?.[model];
+    assert.ok(Math.abs(until - Date.parse(iso(720))) < 2000, `expected billing-period cooldown, got ${until}`);
+    assert.equal(availableAccounts(router.db, "commandcode", model).length, 0, "account is parked");
+
+    // Credits are refilled before the old billing period ends; a dashboard quota refresh runs.
+    creditsRefilled = true;
+    const quota = await getQuota(router.db, config, "commandcode");
+    assert.equal(quota.ok, true);
+    assert.ok(Number(quota.quotas[0].remaining) > 0);
+    assert.equal(row().data.modelCooldowns, undefined, "stale cooldown removed from providers.data");
+    assert.equal(availableAccounts(router.db, "commandcode", model).length, 1, "account is usable again");
+
+    const start = commandCodeAttempts.length;
+    const ok = await call({ model: `cmc/${model}@credit-reset` });
+    assert.equal(ok.response.status, 200, ok.text.slice(0, 200));
+    assert.deepEqual(commandCodeAttempts.slice(start), ["Bearer cc-credit"]);
+  } finally {
+    creditsRefilled = false;
+    cleanup([["commandcode", "credit-reset"]]);
   }
 });

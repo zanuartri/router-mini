@@ -77,6 +77,40 @@ export function resetCooldowns() {
   modelCooldowns.clear();
 }
 
+// A fresh quota snapshot with credits left and no exhausted window invalidates cooldowns
+// parked until that balance reset (credits were refilled before the old period end).
+export function clearCreditCooldowns(row, quota, db = null) {
+  const balance = (quota?.quotas || []).find((q) => q.isBalance && Number(q.remaining) > 0 && q.resetAt);
+  if (!row || !balance) return;
+  const resetMs = Date.parse(balance.resetAt);
+  if (!Number.isFinite(resetMs) || resetMs <= Date.now()) return;
+  if ((quota.quotas || []).some((q) => !q.isBalance && Number(q.total) > 0 && Number(q.used) >= Number(q.total))) return;
+  const matches = (until) => Number(until) > Date.now() && Math.abs(Number(until) - resetMs) < 1000;
+  const data = { ...row.data };
+  let changed = false;
+  if (matches(data.rateLimitedUntil)) {
+    delete data.rateLimitedUntil;
+    cooldowns.delete(row.id);
+    changed = true;
+  }
+  const cleared = Object.entries(data.modelCooldowns || {}).filter(([, until]) => matches(until)).map(([model]) => model);
+  if (cleared.length) {
+    for (const model of cleared) {
+      delete data.modelCooldowns[model];
+      pairCooldowns.delete(row.id + "|" + model);
+      for (const key of modelCooldowns.keys()) {
+        if (key.startsWith(row.provider + "|" + model + "|" + row.name)) modelCooldowns.delete(key);
+      }
+    }
+    if (!Object.keys(data.modelCooldowns).length) delete data.modelCooldowns;
+    changed = true;
+  }
+  if (changed) {
+    row.data = data;
+    if (db) updateProviderData(db, row.id, data);
+  }
+}
+
 export function availableAccounts(db, provider, model = null) {
   return getProvider(db, provider).filter((row) => cooldownLeft(row) <= 0 && (!model || pairCooldownLeft(row, model) <= 0));
 }

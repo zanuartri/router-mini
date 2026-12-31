@@ -1,6 +1,6 @@
 import { getProvider } from "./db.js";
 import { accessToken, CHATGPT_CLI_VERSION } from "./providers/chatgpt.js";
-import { cooldownLeft } from "./credentials.js";
+import { clearCreditCooldowns, cooldownLeft } from "./credentials.js";
 import { MAX_RESET_MS } from "./errors.js";
 
 const QUOTA_NAMES = { rolling: "Rolling", weekly: "Weekly", monthly: "Monthly" };
@@ -46,12 +46,15 @@ export async function getQuota(db, config, provider) {
 
 export async function quotaForAccount(config, provider, row, db, timeoutMs = 20000) {
   try {
-    if (provider === "commandcode") return await commandCodeQuota(config, row, timeoutMs);
-    if (provider === "opencode-go") return await openCodeGoQuota(config, row, timeoutMs);
-    if (provider === "deepseek") return await deepseekQuota(config, row, timeoutMs);
-    if (provider === "openrouter") return await openRouterQuota(config, row, timeoutMs);
-    if (provider === "chatgpt") return await chatgptQuota(config, row, db, timeoutMs);
-    return { provider, ok: false, message: "Unknown provider." };
+    let result;
+    if (provider === "commandcode") result = await commandCodeQuota(config, row, timeoutMs);
+    else if (provider === "opencode-go") result = await openCodeGoQuota(config, row, timeoutMs);
+    else if (provider === "deepseek") result = await deepseekQuota(config, row, timeoutMs);
+    else if (provider === "openrouter") result = await openRouterQuota(config, row, timeoutMs);
+    else if (provider === "chatgpt") result = await chatgptQuota(config, row, db, timeoutMs);
+    else result = { provider, ok: false, message: "Unknown provider." };
+    if (db) clearCreditCooldowns(row, result, db);
+    return result;
   } catch (error) {
     return { provider, ok: false, message: error.message };
   }
